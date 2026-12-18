@@ -1,0 +1,459 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Draggle Admin</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            color-scheme: dark;
+        }
+        body {
+            margin: 0;
+            font-family: "Space Grotesk", "Segoe UI", sans-serif;
+            background: radial-gradient(circle at top, rgba(44, 44, 44, 0.95), rgba(18, 18, 18, 0.98));
+            color: #f0f0f0;
+        }
+        .admin-shell {
+            max-width: 1100px;
+            margin: 0 auto;
+            padding: 32px 24px 48px;
+        }
+        .admin-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 24px;
+        }
+        .admin-header h1 {
+            margin: 0;
+            font-size: 26px;
+            font-weight: 600;
+            letter-spacing: 0.3px;
+        }
+        .admin-status {
+            font-size: 13px;
+            color: #b0b0b0;
+        }
+        .admin-card {
+            background: rgba(28, 28, 28, 0.9);
+            border: 1px solid #3a3a3a;
+            border-radius: 10px;
+            padding: 20px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+        }
+        .admin-card h2 {
+            margin: 0 0 12px;
+            font-size: 18px;
+            font-weight: 600;
+        }
+        label {
+            display: block;
+            font-size: 12px;
+            color: #c8c8c8;
+            margin-bottom: 6px;
+        }
+        input[type="email"],
+        input[type="password"],
+        input[type="text"] {
+            width: 100%;
+            padding: 10px 12px;
+            border-radius: 8px;
+            border: 1px solid #4a4a4a;
+            background: #222;
+            color: #f5f5f5;
+            font-size: 14px;
+            box-sizing: border-box;
+        }
+        .row {
+            display: grid;
+            gap: 12px;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        }
+        .button {
+            padding: 9px 14px;
+            border-radius: 8px;
+            border: 1px solid transparent;
+            background: #4c6fff;
+            color: #fff;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .button.secondary {
+            background: #2b2b2b;
+            border-color: #444;
+            color: #ddd;
+        }
+        .button.danger {
+            background: #5a1c1c;
+            border-color: #7a2b2b;
+            color: #ffd2d2;
+        }
+        .toolbar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 12px;
+        }
+        .table-wrap {
+            border: 1px solid #3a3a3a;
+            border-radius: 10px;
+            overflow: hidden;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 13px;
+        }
+        thead {
+            background: #2f2f2f;
+        }
+        th, td {
+            padding: 12px 10px;
+            border-bottom: 1px solid #3a3a3a;
+            text-align: left;
+        }
+        th {
+            font-weight: 600;
+            color: #e6e6e6;
+            font-size: 12px;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+        }
+        tbody tr:hover {
+            background: rgba(255, 255, 255, 0.04);
+        }
+        .pill {
+            display: inline-flex;
+            align-items: center;
+            padding: 4px 8px;
+            border-radius: 999px;
+            background: #333;
+            border: 1px solid #3f3f3f;
+            font-size: 11px;
+            color: #c8c8c8;
+        }
+        .actions {
+            display: flex;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+        .hidden {
+            display: none;
+        }
+        .notice {
+            margin-top: 8px;
+            font-size: 12px;
+            color: #a0a0a0;
+        }
+    </style>
+</head>
+<body>
+    <div class="admin-shell">
+        <div class="admin-header">
+            <h1>Draggle Admin</h1>
+            <div>
+                <div id="adminStatus" class="admin-status">Not signed in.</div>
+                <button id="logoutBtn" class="button secondary hidden" type="button">Log out</button>
+            </div>
+        </div>
+
+        <div id="loginCard" class="admin-card">
+            <h2>Admin Login</h2>
+            <div class="row">
+                <div>
+                    <label for="adminEmail">Email</label>
+                    <input id="adminEmail" type="email" autocomplete="username">
+                </div>
+                <div>
+                    <label for="adminPassword">Password</label>
+                    <input id="adminPassword" type="password" autocomplete="current-password">
+                </div>
+            </div>
+            <div style="margin-top:14px;">
+                <button id="loginBtn" class="button" type="button">Sign in</button>
+            </div>
+            <div id="loginError" class="notice"></div>
+        </div>
+
+        <div id="usersPanel" class="admin-card hidden" style="margin-top:20px;">
+            <div class="toolbar">
+                <input id="userFilter" type="text" placeholder="Filter users by email...">
+                <button id="refreshBtn" class="button secondary" type="button">Refresh</button>
+            </div>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Email</th>
+                            <th>Created</th>
+                            <th>Last login</th>
+                            <th>Boards</th>
+                            <th>Templates</th>
+                            <th>Archived Panels</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="userTableBody"></tbody>
+                </table>
+            </div>
+            <div class="notice">Delete removes user data, boards, templates, locks, and sessions.</div>
+        </div>
+    </div>
+
+    <script>
+        (function () {
+            var AUTH_API = 'auth.php';
+            var tokenKey = 'authToken';
+            var usersCache = [];
+
+            function setStatus(text) {
+                var el = document.getElementById('adminStatus');
+                if (el) el.textContent = text || '';
+            }
+
+            function authFetch(url, options) {
+                var opts = options || {};
+                opts.headers = opts.headers || {};
+                var token = localStorage.getItem(tokenKey) || '';
+                if (token) {
+                    opts.headers['Authorization'] = 'Bearer ' + token;
+                    opts.headers['X-Auth-Token'] = token;
+                }
+                return fetch(url, opts);
+            }
+
+            function toggleLogin(show) {
+                var loginCard = document.getElementById('loginCard');
+                var usersPanel = document.getElementById('usersPanel');
+                var logoutBtn = document.getElementById('logoutBtn');
+                if (loginCard) loginCard.classList.toggle('hidden', !show);
+                if (usersPanel) usersPanel.classList.toggle('hidden', show);
+                if (logoutBtn) logoutBtn.classList.toggle('hidden', show);
+            }
+
+            function setLoginError(message) {
+                var el = document.getElementById('loginError');
+                if (el) el.textContent = message || '';
+            }
+
+            function formatDate(value) {
+                if (!value) return '';
+                var date = new Date(value);
+                if (isNaN(date.getTime())) return value;
+                return date.toLocaleDateString();
+            }
+
+            function formatDateTime(value) {
+                if (!value) return '';
+                var date = new Date(value);
+                if (isNaN(date.getTime())) return value;
+                return date.toLocaleString();
+            }
+
+            function renderUsers(list) {
+                var tbody = document.getElementById('userTableBody');
+                if (!tbody) return;
+                tbody.innerHTML = '';
+                list.forEach(function (user) {
+                    var row = document.createElement('tr');
+
+                    var emailCell = document.createElement('td');
+                    emailCell.textContent = user.email || '';
+                    if (user.is_admin) {
+                        var badge = document.createElement('span');
+                        badge.className = 'pill';
+                        badge.textContent = 'admin';
+                        badge.style.marginLeft = '8px';
+                        emailCell.appendChild(badge);
+                    }
+                    row.appendChild(emailCell);
+
+                    var createdCell = document.createElement('td');
+                    createdCell.textContent = formatDate(user.created_at);
+                    row.appendChild(createdCell);
+
+                    var loginCell = document.createElement('td');
+                    loginCell.textContent = formatDateTime(user.last_login_at);
+                    row.appendChild(loginCell);
+
+                    var boardsCell = document.createElement('td');
+                    boardsCell.textContent = user.board_count != null ? String(user.board_count) : '0';
+                    row.appendChild(boardsCell);
+
+                    var templatesCell = document.createElement('td');
+                    templatesCell.textContent = user.template_count != null ? String(user.template_count) : '0';
+                    row.appendChild(templatesCell);
+
+                    var archivesCell = document.createElement('td');
+                    archivesCell.textContent = user.archive_count != null ? String(user.archive_count) : '0';
+                    row.appendChild(archivesCell);
+
+                    var actionsCell = document.createElement('td');
+                    var actions = document.createElement('div');
+                    actions.className = 'actions';
+
+                    var resetBtn = document.createElement('button');
+                    resetBtn.className = 'button secondary';
+                    resetBtn.type = 'button';
+                    resetBtn.textContent = 'Reset Password';
+                    resetBtn.addEventListener('click', function () {
+                        resetPassword(user);
+                    });
+
+                    var deleteBtn = document.createElement('button');
+                    deleteBtn.className = 'button danger';
+                    deleteBtn.type = 'button';
+                    deleteBtn.textContent = 'Delete User';
+                    deleteBtn.addEventListener('click', function () {
+                        deleteUser(user);
+                    });
+
+                    actions.appendChild(resetBtn);
+                    actions.appendChild(deleteBtn);
+                    actionsCell.appendChild(actions);
+                    row.appendChild(actionsCell);
+
+                    tbody.appendChild(row);
+                });
+            }
+
+            async function loadUsers() {
+                setStatus('Loading users...');
+                try {
+                    var res = await authFetch(AUTH_API + '?action=admin_list_users', { method: 'POST' });
+                    if (res.status === 401) {
+                        setStatus('Session expired. Sign in again.');
+                        toggleLogin(true);
+                        return;
+                    }
+                    if (res.status === 403) {
+                        setStatus('Admin access required for this account.');
+                        toggleLogin(true);
+                        return;
+                    }
+                    if (!res.ok) {
+                        throw new Error('Unable to load users');
+                    }
+                    var data = await res.json();
+                    usersCache = (data && data.users) || [];
+                    applyFilter();
+                    setStatus('Loaded ' + usersCache.length + ' users.');
+                } catch (err) {
+                    setStatus('Failed to load users.');
+                    console.error(err);
+                }
+            }
+
+            function applyFilter() {
+                var query = (document.getElementById('userFilter').value || '').toLowerCase().trim();
+                if (!query) {
+                    renderUsers(usersCache);
+                    return;
+                }
+                var filtered = usersCache.filter(function (user) {
+                    return (user.email || '').toLowerCase().indexOf(query) !== -1;
+                });
+                renderUsers(filtered);
+            }
+
+            async function resetPassword(user) {
+                if (!user || !user.id) return;
+                var newPassword = prompt('Enter a new password for ' + user.email + ' (leave blank to generate):', '');
+                if (newPassword === null) return;
+                try {
+                    var res = await authFetch(AUTH_API + '?action=admin_reset_password', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ userId: user.id, password: newPassword || '' })
+                    });
+                    if (!res.ok) {
+                        var err = await res.json();
+                        throw new Error(err && err.error ? err.error : 'Unable to reset password');
+                    }
+                    var data = await res.json();
+                    alert('New password for ' + user.email + ': ' + data.password);
+                } catch (err) {
+                    alert(err.message || 'Unable to reset password');
+                }
+            }
+
+            async function deleteUser(user) {
+                if (!user || !user.id) return;
+                var warning = 'Delete user ' + user.email + ' and ALL data?';
+                if (!confirm(warning)) return;
+                var check = prompt('Type DELETE to confirm:', '');
+                if (check !== 'DELETE') return;
+                try {
+                    var res = await authFetch(AUTH_API + '?action=admin_delete_user', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ userId: user.id })
+                    });
+                    if (!res.ok) {
+                        var err = await res.json();
+                        throw new Error(err && err.error ? err.error : 'Unable to delete user');
+                    }
+                    await res.json();
+                    usersCache = usersCache.filter(function (u) { return u.id !== user.id; });
+                    applyFilter();
+                } catch (err) {
+                    alert(err.message || 'Unable to delete user');
+                }
+            }
+
+            async function login() {
+                setLoginError('');
+                var email = (document.getElementById('adminEmail').value || '').trim();
+                var password = document.getElementById('adminPassword').value || '';
+                if (!email || !password) {
+                    setLoginError('Enter email and password.');
+                    return;
+                }
+                try {
+                    var res = await fetch(AUTH_API + '?action=login', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ email: email, password: password })
+                    });
+                    var data = await res.json();
+                    if (!res.ok) {
+                        throw new Error(data && data.error ? data.error : 'Login failed');
+                    }
+                    localStorage.setItem(tokenKey, data.token || '');
+                    setStatus('Signed in as ' + (data.email || email));
+                    toggleLogin(false);
+                    loadUsers();
+                } catch (err) {
+                    setLoginError(err.message || 'Login failed.');
+                }
+            }
+
+            function logout() {
+                localStorage.removeItem(tokenKey);
+                setStatus('Not signed in.');
+                toggleLogin(true);
+            }
+
+            document.getElementById('loginBtn').addEventListener('click', login);
+            document.getElementById('logoutBtn').addEventListener('click', logout);
+            document.getElementById('refreshBtn').addEventListener('click', loadUsers);
+            document.getElementById('userFilter').addEventListener('input', applyFilter);
+
+            var existingToken = localStorage.getItem(tokenKey) || '';
+            if (existingToken) {
+                toggleLogin(false);
+                loadUsers();
+            } else {
+                toggleLogin(true);
+            }
+        })();
+    </script>
+</body>
+</html>
