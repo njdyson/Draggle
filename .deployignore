@@ -1,0 +1,12 @@
+.git/
+.github/
+.gitignore
+.deployignore
+config.php
+config.sample.php
+package.json
+package-lock.json
+node_modules/
+README.md
+docs/
+tests/

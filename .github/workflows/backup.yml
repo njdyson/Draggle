@@ -1,0 +1,61 @@
+name: Database backup
+
+# Nightly MySQL dump. The runner opens an SSH tunnel through the web space to
+# the database server, dumps it, and stores the gzipped file back on the web
+# space in ~/backups (outside the web root). Nothing is kept on GitHub:
+# this repo is public, so the dump must never become a workflow artifact.
+on:
+  schedule:
+    - cron: "15 3 * * *"
+  workflow_dispatch:
+
+env:
+  SSH_HOST: ssh.draggle.app
+  SSH_PORT: "1022"
+  SSH_USER: csh3178330
+  KNOWN_HOSTS: "[ssh.draggle.app]:1022 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICAb7GoirtEov/5iqP03N7f9/EvtZ47eqELPmaKn3OcW"
+  KEEP_DAYS: "30"
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Set up SSH key
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      - name: Read database settings from the server
+        run: |
+          CONF=$(ssh -i ~/.ssh/deploy_key -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" cat htdocs/config.php)
+          get() { printf '%s\n' "$CONF" | sed -n "s/^define('DRAGGLE_$1', '\(.*\)');$/\1/p"; }
+          for n in DB_HOST DB_NAME DB_USER DB_PASS; do
+            v=$(get $n)
+            [ -n "$v" ] || { echo "Missing $n in config.php"; exit 1; }
+            echo "::add-mask::$v"
+            { echo "$n<<__EOF__"; echo "$v"; echo "__EOF__"; } >> "$GITHUB_ENV"
+          done
+
+      - name: Install MySQL client
+        run: sudo apt-get -qq update && sudo apt-get -qq install -y default-mysql-client >/dev/null
+
+      - name: Dump through SSH tunnel
+        run: |
+          ssh -i ~/.ssh/deploy_key -p "$SSH_PORT" -o ExitOnForwardFailure=yes -f -N \
+            -L 13306:"$DB_HOST":3306 "$SSH_USER@$SSH_HOST"
+          FILE="draggle-$(date -u +%Y%m%d-%H%M).sql.gz"
+          echo "FILE=$FILE" >> "$GITHUB_ENV"
+          MYSQL_PWD="$DB_PASS" mysqldump -h 127.0.0.1 -P 13306 -u "$DB_USER" \
+            --single-transaction --quick --routines --no-tablespaces "$DB_NAME" | gzip > "$FILE"
+          ls -l "$FILE"
+          [ "$(gzip -dc "$FILE" | head -c 100000 | grep -c 'CREATE TABLE')" -gt 0 ] || { echo "Dump looks empty"; exit 1; }
+
+      - name: Store on the web space and prune old backups
+        run: |
+          rsync -e "ssh -i $HOME/.ssh/deploy_key -p $SSH_PORT" "$FILE" "$SSH_USER@$SSH_HOST:backups/"
+          ssh -i ~/.ssh/deploy_key -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" \
+            "chmod 600 backups/*.sql.gz; find backups -name 'draggle-*.sql.gz' -mtime +$KEEP_DAYS -delete; ls -l backups | tail -5"
+          rm -f "$FILE"

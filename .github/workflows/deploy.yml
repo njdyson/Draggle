@@ -1,0 +1,59 @@
+name: Deploy
+
+# Uploads the repo to draggle.app (Fasthosts web space) over SSH with rsync.
+# Run by hand from the Actions tab (dry run is on by default and only lists
+# changes). Pushes to main deploy automatically once the repository variable
+# AUTO_DEPLOY is set to true.
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only list what would change
+        type: boolean
+        default: true
+  push:
+    branches: [main]
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+env:
+  SSH_HOST: ssh.draggle.app
+  SSH_PORT: "1022"
+  SSH_USER: csh3178330
+  KNOWN_HOSTS: "[ssh.draggle.app]:1022 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICAb7GoirtEov/5iqP03N7f9/EvtZ47eqELPmaKn3OcW"
+
+jobs:
+  deploy:
+    if: github.event_name == 'workflow_dispatch' || vars.AUTO_DEPLOY == 'true'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pick options
+        id: target
+        run: |
+          echo "path=htdocs/" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then echo "dry=--dry-run" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Set up SSH key
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      - name: Check config.php exists on the server
+        run: |
+          ssh -i ~/.ssh/deploy_key -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" \
+            "test -f '${{ steps.target.outputs.path }}config.php'" \
+            || { echo "config.php missing in ${{ steps.target.outputs.path }}. Create it from config.sample.php first."; exit 1; }
+
+      - name: Upload with rsync
+        run: |
+          rsync -rlvz --checksum --itemize-changes ${{ steps.target.outputs.dry }} \
+            --exclude-from=.deployignore \
+            -e "ssh -i $HOME/.ssh/deploy_key -p $SSH_PORT" \
+            ./ "$SSH_USER@$SSH_HOST:${{ steps.target.outputs.path }}"
