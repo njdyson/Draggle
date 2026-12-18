@@ -111,6 +111,11 @@ export function Toolbar({ board, mobile }: { board: BoardData; mobile: boolean }
               </button>
             )}
             <button onClick={() => setOpen('settings')}>Board settings</button>
+            {access.edit && board.order.some((id) => board.panels[id].type === 'area') && (
+              <button data-testid="edit-areas" onClick={() => (setOpen(null), useView.getState().setEditAreas(!useView.getState().editAreas))}>
+                {useView.getState().editAreas ? 'Lock areas' : 'Edit areas'}
+              </button>
+            )}
             {access.owner && <button onClick={() => setOpen('share')}>Share…</button>}
             <button onClick={() => setOpen('search')}>Search (Ctrl+K)</button>
             <button onClick={() => setOpen('archive')} data-testid="open-archive">

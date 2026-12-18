@@ -13,7 +13,7 @@ import { addPanelAt } from './Canvas';
 export function MobileList({ board, edit }: { board: BoardData; edit: boolean }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
-  const ids = [...board.order].sort((a, b) => {
+  const ids = board.order.filter((id) => board.panels[id].type !== 'area').sort((a, b) => {
     const la = getLayout(board.panels[a]);
     const lb = getLayout(board.panels[b]);
     return la.top - lb.top || la.left - lb.left;
@@ -35,7 +35,7 @@ export function MobileList({ board, edit }: { board: BoardData; edit: boolean })
       {edit && (
         <div className="mobile-add">
           {adding ? (
-            panelTypesFor(board).filter((t) => t.type !== 'shelf').map((t) => (
+            panelTypesFor(board).filter((t) => t.type !== 'shelf' && t.type !== 'area').map((t) => (
               <button
                 key={t.type}
                 onClick={() => {

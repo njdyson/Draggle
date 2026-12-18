@@ -1,3 +1,4 @@
+import { imageFromTransfer, pickImage, uploadImage } from '../upload';
 import type { JSX } from 'react';
 import { useRef, useState, type DragEvent } from 'react';
 import type { BoardData, LinkItem, Panel, QA, Step, Subtask, Todo } from '../types';
@@ -551,9 +552,43 @@ function LinkForm({ link, onSave, onCancel }: { link: LinkItem; onSave: (f: Part
 
 export function ImageBody({ panel, edit, update }: BodyProps) {
   const [url, setUrl] = useState(panel.url || '');
+  const [busy, setBusy] = useState(false);
+  const [over, setOver] = useState(false);
   const src = safeUrl(panel.url);
+  const send = async (file: File | null) => {
+    if (!file || !edit || busy) return;
+    setBusy(true);
+    const u = await uploadImage(file);
+    setBusy(false);
+    if (u) {
+      setUrl(u);
+      update({ url: u });
+    }
+  };
+  const choose = async () => send(await pickImage());
   return (
-    <div className="image-body">
+    <div
+      className={`image-body ${over ? 'drop-over' : ''}`}
+      onDragOver={(e) => {
+        if (!edit || !e.dataTransfer.types.includes('Files')) return;
+        e.preventDefault();
+        setOver(true);
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        const f = edit ? imageFromTransfer(e.dataTransfer) : null;
+        setOver(false);
+        if (!f) return;
+        e.preventDefault();
+        void send(f);
+      }}
+      onPaste={(e) => {
+        const f = edit ? imageFromTransfer(e.clipboardData) : null;
+        if (!f) return;
+        e.preventDefault();
+        void send(f);
+      }}
+    >
       {edit && !panel.hideUrl && (
         <form
           className="image-url"
@@ -564,9 +599,22 @@ export function ImageBody({ panel, edit, update }: BodyProps) {
         >
           <input placeholder="Paste image URL" value={url} onChange={(e) => setUrl(e.target.value)} />
           <button type="submit">Load</button>
+          <button type="button" className="image-upload" onClick={() => void choose()} disabled={busy}>
+            {busy ? 'Uploading…' : 'Upload'}
+          </button>
         </form>
       )}
-      <div className="image-frame">{src ? <img src={src} alt={panel.title || 'Image'} draggable={false} /> : <div className="image-empty">No image yet</div>}</div>
+      <div className="image-frame">
+        {src ? (
+          <img src={src} alt={panel.title || 'Image'} draggable={false} />
+        ) : edit ? (
+          <button className="image-empty image-pick" onClick={() => void choose()} disabled={busy}>
+            {busy ? 'Uploading…' : 'Upload an image, or drop or paste one here'}
+          </button>
+        ) : (
+          <div className="image-empty">No image yet</div>
+        )}
+      </div>
       {!panel.hideCaption && (
         <Editable value={panel.caption} disabled={!edit} placeholder="Caption…" className="image-caption" onCommit={(v) => update({ caption: v })} />
       )}
@@ -603,6 +651,7 @@ export const PANEL_TYPES: { type: string; label: string }[] = [
   { type: 'image', label: 'Image' },
   { type: 'qna', label: 'Q&A' },
   { type: 'shelf', label: 'Shelf' },
+  { type: 'area', label: 'Area' },
 ];
 
 // The add-panel menu for an upgraded (format 2) board: one List type.
@@ -614,6 +663,7 @@ export const PANEL_TYPES_V2: { type: string; label: string }[] = [
   { type: 'image', label: 'Image' },
   { type: 'qna', label: 'Q&A' },
   { type: 'shelf', label: 'Shelf' },
+  { type: 'area', label: 'Area' },
 ];
 
 export function blankPanelV2(type: string): Panel {
@@ -662,6 +712,8 @@ export function blankPanel(type: string): Panel {
       return { ...base, url: '', caption: '', hideUrl: false, hideCaption: false };
     case 'shelf':
       return { ...base, items: [] };
+    case 'area':
+      return { ...base, panelBg: '#3a4a5e', url: '', fit: 'cover' };
   }
   return base;
 }

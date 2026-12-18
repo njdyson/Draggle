@@ -25,12 +25,13 @@ jobs:
       DB_NAME: draggle_test
       DB_USER: dt
       DB_PASS: dtpass
+      UPLOAD_DIR: /tmp/draggle-uploads
     steps:
       - uses: actions/checkout@v4
       - uses: shivammathur/setup-php@v2
         with:
           php-version: "8.2"
-          extensions: pdo_mysql, curl, mbstring
+          extensions: pdo_mysql, curl, mbstring, fileinfo
       - name: Lint PHP
         run: for f in *.php tests/*.php; do php -l "$f" > /dev/null || exit 1; done
       - name: Sync endpoint tests

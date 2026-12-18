@@ -49,6 +49,22 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return body as T;
 }
 
+// Sends an image to upload.php and returns its address on the site.
+export async function uploadFile(file: Blob, name: string): Promise<string> {
+  const form = new FormData();
+  form.append('file', file, name);
+  const headers: Record<string, string> = {};
+  const token = getToken();
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+    headers['X-Auth-Token'] = token;
+  }
+  const res = await fetch(API + 'upload.php', { method: 'POST', body: form, headers });
+  const body = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
+  if (!res.ok || !body.url) throw new ApiError(res.status, body.error || `Upload failed (${res.status})`);
+  return body.url;
+}
+
 export type Me = { email: string; userId: string; lastBoardId: string | null };
 
 export const api = {

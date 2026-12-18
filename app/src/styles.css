@@ -642,6 +642,10 @@ li:hover > div > .row-actions,
 }
 .image-url input {
   flex: 1;
+  min-width: 0;
+}
+.image-url button {
+  flex: none;
 }
 .image-frame {
   flex: 1;
@@ -1076,6 +1080,79 @@ tr:hover .row-remove {
 .data-table.grid {
   margin-right: 18px;
   width: calc(100% - 18px);
+}
+
+/* Area panels: labelled backgrounds behind the other panels */
+.area {
+  position: absolute;
+  pointer-events: none;
+  border-radius: 14px;
+  overflow: hidden;
+}
+.area-label {
+  position: absolute;
+  left: 16px;
+  top: 12px;
+  right: 16px;
+  font-size: 1.35em;
+  font-weight: 600;
+  color: #fff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.panel.panel-area {
+  border-radius: 14px;
+  border: 2px dashed rgba(255, 255, 255, 0.7);
+  box-shadow: none;
+}
+.panel.panel-area .panel-head {
+  background: rgba(0, 0, 0, 0.35);
+}
+.panel.panel-area .panel-title {
+  color: #fff;
+  font-weight: 600;
+}
+.areas-editing {
+  position: absolute;
+  left: 50%;
+  top: 12px;
+  transform: translateX(-50%);
+  z-index: 5;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 6px 8px 6px 14px;
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+  font-size: 13px;
+}
+.areas-editing button {
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+}
+
+/* Image uploads */
+.image-url .image-upload {
+  white-space: nowrap;
+}
+.image-pick {
+  width: 100%;
+  height: 100%;
+  border: 2px dashed var(--border, rgba(127, 127, 127, 0.4));
+  border-radius: 8px;
+  color: var(--muted);
+  background: none;
+  cursor: pointer;
+}
+.image-body.drop-over .image-frame {
+  outline: 2px dashed var(--accent);
+  outline-offset: -4px;
 }
 
 /* ------------------------------------------------------------------ */
