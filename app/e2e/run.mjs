@@ -350,7 +350,7 @@ await test('public boards are view-only for other people', async (newPage) => {
   await addTodo(list, 'Owner item');
   await saved(owner);
   const boardUrl = owner.url();
-  await owner.getByTestId('board-picker').click();
+  await owner.getByTestId('main-menu').click();
   await owner.getByRole('button', { name: 'Board settings' }).click();
   await owner.getByLabel('Anyone with the link can view').check();
   await owner.getByRole('button', { name: 'Done' }).click();
@@ -374,7 +374,7 @@ await test('archive a panel, then restore it from the archive', async (newPage) 
   await page.getByRole('button', { name: 'Archive panel' }).click();
   await saved(page);
   assert.equal(await page.getByText('Keep me safe').count(), 0);
-  await page.getByTestId('board-picker').click();
+  await page.getByTestId('main-menu').click();
   await page.getByTestId('open-archive').click();
   await page.getByRole('button', { name: 'Restore here' }).first().click();
   await page.getByRole('button', { name: 'Close' }).click();
@@ -590,11 +590,11 @@ await test('Area panels sit behind other panels and are locked unless "Edit area
   const hit = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.className, free);
   assert.match(String(hit), /world|viewport/);
   // The area is in the board after a reload, still locked, and the board
-  // menu can unlock it.
+  // right-hand menu can unlock it.
   await page.reload();
   await saved(page);
   await page.locator('.area').getByText('Planning zone').waitFor();
-  await page.getByTestId('board-picker').click();
+  await page.getByTestId('main-menu').click();
   await page.getByTestId('edit-areas').click();
   await page.locator('.panel-area .grip').waitFor();
 });
@@ -609,7 +609,7 @@ await test('an old-style panel restored from the archive is converted', async (n
   await api(page, 'POST', `/sync.php?board=${boardId}`, { ops: [{ opId: `arch-${Date.now()}`, type: 'archive_panel', panelId: 'c9' }] });
   await page.goto(`${APP}?board=${boardId}`);
   await saved(page);
-  await page.getByTestId('board-picker').click();
+  await page.getByTestId('main-menu').click();
   await page.getByTestId('open-archive').click();
   await page.getByRole('button', { name: 'Restore here' }).first().click();
   await page.getByRole('button', { name: 'Close' }).click();
