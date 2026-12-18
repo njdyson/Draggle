@@ -584,6 +584,7 @@ function WidgetMenuItems({ panel, update, item }: { panel: Panel; update: (f: Pa
   const m = widgetMenu(panel, update);
   return (
     <>
+      {item('Linked data…', m.linkData)}
       {item(panel.widgetHtml ? 'Edit widget HTML…' : 'Paste widget HTML…', m.editHtml)}
       {m.exportFile && item('Export widget (.html)', m.exportFile)}
       {m.resetData && item('Clear widget data', m.resetData)}

@@ -7,7 +7,7 @@
 // POST ai.php?action=save_settings {writing: "provider:model"}
 // POST ai.php?action=generate      {kind, prompt, brief?, context?, current?, before?, after?, selection?}
 // POST ai.php?action=image         {prompt, aspect?, brief?, source?: {mime, data}} -> {image: {mime, data}}
-// POST ai.php?action=widget        {prompt, brief?, context?, current?, data?} -> {html, title}
+// POST ai.php?action=widget        {prompt, brief?, context?, current?, data?, sources?} -> {html, title}
 //
 // Keys are encrypted with libsodium using DRAGGLE_AI_SECRET from config.php
 // (never in the repository) and are never sent back to the browser. The
@@ -707,6 +707,12 @@ The bridge (window.draggle, ready before your scripts run):
 - draggle.theme: { mode: 'dark' | 'light', text, muted, accent, line, font }. The same values are set as CSS variables on :root: --dg-text, --dg-muted, --dg-accent, --dg-line, --dg-font. Use them, for example color: var(--dg-text).
 - draggle.onTheme(fn): fn(theme) runs when the theme changes.
 - draggle.edit: false when the board is read-only for this person. Then show the data but disable changes.
+- draggle.sources: read-only live copies of tables and lists on the board that the user linked to this widget (an array, possibly empty). A table is { id, title, type: 'table', columns: [names], rows: [[cell strings]], records: [{ columnName: cell string }] }. A list is { id, title, type: 'list', style, items: [{ text, checked, date, description, time }] }. A linked panel that was deleted or is locked appears as { id, title, type: 'missing' } or 'locked'.
+- draggle.source(idOrTitle): one source by id (or title), or null.
+- draggle.onSources(fn): fn(sources) runs whenever a linked table or list changes. Re-render from it, so charts and totals stay live.
+Cells are text as the user typed them: parse numbers yourself (allow commas, currency symbols, % and spaces; skip empty or non-numeric cells) and dates in common formats. Users add, remove, rename and reorder rows and columns, so find columns by name (case-insensitive) rather than position, fall back sensibly, and show a short friendly message instead of failing when the data is empty or a column is missing. Never copy source data into draggle.save; read it fresh from draggle.sources. Widgets can't change linked panels.
+
+When <linked_data> is given, the widget must read that data live from draggle.sources (look sources up by the ids shown, falling back to the index), not hard-code it; the sample there only shows its shape.
 
 When <current_widget> is given, change that widget as the request asks and return the whole updated file. Keep its features, look and the shape of its saved data unless asked to change them, so the user's data still loads. <current_data> shows a sample of the saved data. If the data shape must change, migrate old data in code.
 
@@ -730,6 +736,10 @@ function aiWidgetUserMessage(array $in)
         if ($text !== '') {
             $parts[] = "<context_panel title=\"$title\">\n$text\n</context_panel>";
         }
+    }
+    $sources = trim((string) ($in['sources'] ?? ''));
+    if ($sources !== '') {
+        $parts[] = "<linked_data>\n" . mb_substr($sources, 0, 40000) . "\n</linked_data>";
     }
     $current = trim((string) ($in['current'] ?? ''));
     if ($current !== '') {
