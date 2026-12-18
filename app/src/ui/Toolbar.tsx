@@ -1,0 +1,211 @@
+import { useEffect, useState } from 'react';
+import { api } from '../api';
+import { dispatch, logout, openBoard, refreshBoards, useApp, engine } from '../store';
+import { useView } from '../view';
+import { fitToWindow, addPanelAt } from './Canvas';
+import { PANEL_TYPES } from '../panels/bodies';
+import type { BoardData, BoardSettings } from '../types';
+import type { SyncStatus } from '../sync/engine';
+
+const STATUS: Record<SyncStatus, string> = {
+  loading: 'Loading…',
+  saved: 'Saved',
+  saving: 'Saving…',
+  offline: 'Offline, will retry',
+  error: 'Not saved, retrying',
+  readonly: 'View only',
+  signedout: 'Signed out',
+};
+
+export function SyncBadge() {
+  const { status, pending, error } = useApp((s) => s.board);
+  return (
+    <button
+      className={`sync sync-${status}`}
+      data-testid="sync-status"
+      title={error || (pending ? `${pending} change(s) waiting` : 'All changes saved')}
+      onClick={() => void engine.flush()}
+    >
+      <span className="dot" /> {STATUS[status]}
+      {pending > 0 && status !== 'saving' ? ` (${pending})` : ''}
+    </button>
+  );
+}
+
+export function Toolbar({ board, mobile }: { board: BoardData; mobile: boolean }) {
+  const me = useApp((s) => s.me);
+  const boards = useApp((s) => s.boards);
+  const boardId = useApp((s) => s.board.boardId);
+  const access = useApp((s) => s.board.access);
+  const zoom = useView((s) => s.zoom);
+  const [open, setOpen] = useState<'boards' | 'add' | 'user' | 'settings' | null>(null);
+
+  const setZoomCentered = (z: number) => {
+    const v = useView.getState();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight - 48;
+    const cx = v.panX + vw / 2 / v.zoom;
+    const cy = v.panY + vh / 2 / v.zoom;
+    const nz = Math.min(2, Math.max(0.2, z));
+    v.setView({ zoom: nz, panX: cx - vw / 2 / nz, panY: cy - vh / 2 / nz });
+  };
+
+  return (
+    <header className="toolbar">
+      <div className="tb-left">
+        <button className="tb-board" onClick={() => setOpen(open === 'boards' ? null : 'boards')} data-testid="board-picker">
+          {board.title || 'Untitled board'} ▾
+        </button>
+        {open === 'boards' && (
+          <div className="menu tb-menu" onMouseLeave={() => setOpen(null)}>
+            {boards.map((b) => (
+              <button key={b.id} className={b.id === boardId ? 'current' : ''} onClick={() => (setOpen(null), void openBoard(b.id))}>
+                {b.title || 'Untitled'} {Number(b.is_shared) === 1 && Number(b.is_owner) !== 1 ? '(shared)' : ''}
+              </button>
+            ))}
+            <hr />
+            <button
+              onClick={async () => {
+                setOpen(null);
+                const title = window.prompt('Name for the new board', 'New board');
+                if (!title) return;
+                const res = await api.createBoard(title.trim());
+                await refreshBoards();
+                await openBoard(res.boardId);
+              }}
+            >
+              + New board
+            </button>
+            {access.edit && (
+              <button
+                onClick={() => {
+                  setOpen(null);
+                  const title = window.prompt('Rename board', board.title);
+                  if (title !== null && title.trim()) {
+                    dispatch({ type: 'update_board', title: title.trim() });
+                    setTimeout(() => void refreshBoards(), 1500);
+                  }
+                }}
+              >
+                Rename board
+              </button>
+            )}
+            <button onClick={() => (setOpen(null), setOpen('settings'))}>Board settings</button>
+          </div>
+        )}
+        {access.edit && !mobile && (
+          <span className="tb-add">
+            <button onClick={() => setOpen(open === 'add' ? null : 'add')} title="New panel">
+              + Panel
+            </button>
+            {open === 'add' && (
+              <div className="menu tb-menu" onMouseLeave={() => setOpen(null)}>
+                {PANEL_TYPES.map((t) => (
+                  <button
+                    key={t.type}
+                    onClick={() => {
+                      const v = useView.getState();
+                      addPanelAt(t.type, board, v.panX + 60 / v.zoom, v.panY + 60 / v.zoom);
+                      setOpen(null);
+                    }}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </span>
+        )}
+      </div>
+      <div className="tb-right">
+        {!mobile && (
+          <span className="zoom">
+            <button onClick={() => setZoomCentered(zoom / 1.2)} aria-label="Zoom out">
+              −
+            </button>
+            <button onClick={() => setZoomCentered(1)} title="Actual size" data-testid="zoom-level">
+              {Math.round(zoom * 100)}%
+            </button>
+            <button onClick={() => setZoomCentered(zoom * 1.2)} aria-label="Zoom in">
+              +
+            </button>
+            <button onClick={() => fitToWindow(board, window.innerWidth, window.innerHeight - 48)} title="Fit the whole board in the window">
+              Fit
+            </button>
+          </span>
+        )}
+        <SyncBadge />
+        <button className="tb-user" onClick={() => setOpen(open === 'user' ? null : 'user')} aria-label="Account">
+          ☰
+        </button>
+        {open === 'user' && (
+          <div className="menu tb-menu right" onMouseLeave={() => setOpen(null)}>
+            <div className="menu-label">{me?.email}</div>
+            <a href="../">Open the current app</a>
+            <button onClick={() => void logout()}>Sign out</button>
+          </div>
+        )}
+      </div>
+      {open === 'settings' && <SettingsDialog board={board} canEdit={access.edit} isOwner={access.owner} close={() => setOpen(null)} />}
+    </header>
+  );
+}
+
+function SettingsDialog({ board, canEdit, isOwner, close }: { board: BoardData; canEdit: boolean; isOwner: boolean; close: () => void }) {
+  const [bgs, setBgs] = useState<{ file: string; label: string }[]>([]);
+  const s = board.settings;
+  useEffect(() => {
+    api.listBackgrounds().then(setBgs).catch(() => setBgs([]));
+  }, []);
+  const set = (settings: Partial<BoardSettings>) => canEdit && dispatch({ type: 'update_board', settings });
+  return (
+    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && close()}>
+      <div className="dialog" role="dialog" aria-label="Board settings">
+        <h2>Board settings</h2>
+        <label>
+          Background
+          <select value={s.backgroundMode === 'color' ? '__color' : s.background || ''} disabled={!canEdit} onChange={(e) => (e.target.value === '__color' ? set({ backgroundMode: 'color' }) : set({ backgroundMode: 'image', background: e.target.value }))}>
+            <option value="__color">Plain colour</option>
+            {bgs.map((b) => (
+              <option key={b.file} value={b.file}>
+                {b.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Colour
+          <input type="color" value={s.backgroundColor || '#303030'} disabled={!canEdit} onChange={(e) => set({ backgroundColor: e.target.value })} />
+        </label>
+        <label>
+          Panel opacity
+          <input type="range" min={0.3} max={1} step={0.05} value={Number(s.opacity ?? 0.9)} disabled={!canEdit} onChange={(e) => set({ opacity: Number(e.target.value) })} />
+        </label>
+        <label>
+          Font size
+          <input type="number" min={10} max={28} value={Number(s.fontSize ?? 15)} disabled={!canEdit} onChange={(e) => set({ fontSize: Number(e.target.value) })} />
+        </label>
+        <label>
+          Theme
+          <select value={s.theme === 'light' ? 'light' : 'dark'} disabled={!canEdit} onChange={(e) => set({ theme: e.target.value as 'light' | 'dark' })}>
+            <option value="dark">Dark</option>
+            <option value="light">Light</option>
+          </select>
+        </label>
+        {isOwner && (
+          <>
+            <label className="check">
+              <input type="checkbox" checked={!!s.isPublic} onChange={(e) => set({ isPublic: e.target.checked })} /> Anyone with the link can view
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={!!s.isDefault} onChange={(e) => set({ isDefault: e.target.checked })} /> Open this board by default
+            </label>
+          </>
+        )}
+        <div className="dialog-actions">
+          <button onClick={close}>Done</button>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -166,16 +166,21 @@ function syncContentFields(array $fields)
     return $out;
 }
 
-function syncStamp(array &$panel, $rev, $kind, array $fields = [])
+// $clientId records which browser tab last wrote each field, so a tab's own
+// back-to-back edits never count as a conflict with each other.
+function syncStamp(array &$panel, $rev, $kind, array $fields = [], $clientId = '')
 {
     $panel['_rev'] = $rev;
     if ($kind === 'content' || $kind === 'all') {
         $panel['_crev'] = $rev;
         $frev = is_array($panel['_frev'] ?? null) ? $panel['_frev'] : [];
+        $fby = is_array($panel['_fby'] ?? null) ? $panel['_fby'] : [];
         foreach ($fields as $f) {
             $frev[$f] = $rev;
+            $fby[$f] = $clientId;
         }
         $panel['_frev'] = $frev;
+        $panel['_fby'] = $fby;
     }
     if ($kind === 'layout' || $kind === 'all') {
         $panel['_lrev'] = $rev;

@@ -61,9 +61,26 @@ jobs:
             "test -f '${{ steps.target.outputs.path }}config.php'" \
             || { echo "::error::config.php missing in ${{ steps.target.outputs.path }}"; exit 1; }
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Build the new app (served at /next/)
+        working-directory: app
+        run: |
+          npm ci
+          npm run build
+
       - name: Upload with rsync
         run: |
           rsync -rlvz --checksum --itemize-changes ${{ steps.target.outputs.dry }} \
             --exclude-from=.deployignore \
             -e "ssh -i $HOME/.ssh/deploy_key -p $SSH_PORT" \
             ./ "$SSH_USER@$SSH_HOST:${{ steps.target.outputs.path }}"
+          # The new app's built files. --delete only inside next/, so old
+          # asset files from earlier builds are cleaned up.
+          rsync -rlvz --checksum --delete --itemize-changes ${{ steps.target.outputs.dry }} \
+            -e "ssh -i $HOME/.ssh/deploy_key -p $SSH_PORT" \
+            app/dist/ "$SSH_USER@$SSH_HOST:${{ steps.target.outputs.path }}next/"

@@ -177,6 +177,18 @@ $r = http('POST', "$base/sync.php?board=$boardId", $alice['token'], ['ops' => [o
 check($r['body']['results'][0]['status'] === 'applied', 'resending the same value is not a conflict');
 $rev = $r['body']['rev'];
 
+// One tab's own back-to-back edits from the same base never conflict.
+$r = http('POST', "$base/sync.php?board=$boardId", $alice['token'], ['clientId' => 'tab-1', 'ops' => [
+    op('update_content', ['panelId' => 'a', 'baseRev' => $rev, 'fields' => ['title' => 'First']]),
+    op('update_content', ['panelId' => 'a', 'baseRev' => $rev, 'fields' => ['title' => 'Second']]),
+]]);
+check($r['body']['results'][1]['status'] === 'applied', 'two edits from one tab in a batch do not conflict');
+$r = http('POST', "$base/sync.php?board=$boardId", $alice['token'], ['clientId' => 'tab-1', 'ops' => [op('update_content', ['panelId' => 'a', 'baseRev' => $rev, 'fields' => ['title' => 'Third']])]]);
+check($r['body']['results'][0]['status'] === 'applied', 'a later edit from the same tab on an old base does not conflict');
+$r = http('POST', "$base/sync.php?board=$boardId", $alice['token'], ['clientId' => 'tab-2', 'ops' => [op('update_content', ['panelId' => 'a', 'baseRev' => $rev, 'fields' => ['title' => 'Other tab']])]]);
+check($r['body']['results'][0]['status'] === 'conflict', 'the same edit from another tab on an old base does conflict');
+$rev = $r['body']['rev'];
+
 echo "Delete and catch-up\n";
 $r = http('POST', "$base/sync.php?board=$boardId", $alice['token'], ['ops' => [op('delete_panel', ['panelId' => 'b'])]]);
 check($r['body']['deleted'] === ['b'], 'delete reports the deleted id');
