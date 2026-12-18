@@ -1206,12 +1206,18 @@ select:focus {
   background: transparent;
 }
 .grip {
-  font-size: 13px;
-  letter-spacing: -2px;
-  padding: 6px 6px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
   margin: 0;
   opacity: 0.45;
   border-radius: 6px;
+}
+.grip svg {
+  display: block;
+  pointer-events: none;
 }
 .panel:hover .grip {
   opacity: 0.9;
