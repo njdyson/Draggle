@@ -374,11 +374,8 @@ $(document).ready(function () {
             opts.headers['X-Auth-Token'] = authToken;
         }
         if (!opts.credentials) opts.credentials = 'include';
-        // Fallback: also pass token in query string for environments that strip auth headers
-        if (authToken && typeof url === 'string' && url.indexOf('token=') === -1) {
-            var separator = url.indexOf('?') === -1 ? '?' : '&';
-            url = url + separator + 'token=' + encodeURIComponent(authToken);
-        }
+        // The token travels only in headers (X-Auth-Token covers hosts that strip
+        // Authorization). It is never put in the URL, where it would land in logs.
         return fetch(url, opts);
     }
     window.authFetch = authFetch;
@@ -1236,26 +1233,22 @@ $(document).ready(function () {
             if (activeBoardId && !payload.boardId) payload.boardId = activeBoardId;
             payload.sessionId = clientSessionId;
             var url = BOARD_API_URL + (activeBoardId ? ('?id=' + encodeURIComponent(activeBoardId)) : '');
-            if (authToken && url.indexOf('token=') === -1) {
-                url += (url.indexOf('?') === -1 ? '?' : '&') + 'token=' + encodeURIComponent(authToken);
-            }
             var body = JSON.stringify(payload);
-            // Prefer fetch(keepalive) so PUT works; fall back to sendBeacon (POST) for new boards.
-            try {
-                fetch(url, {
-                    method: activeBoardId ? 'PUT' : 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: body,
-                    credentials: 'include',
-                    keepalive: true
-                });
-                unloadFlushDone = true;
-                return;
-            } catch (e) { /* fall through to sendBeacon */ }
-            if (!activeBoardId && navigator && typeof navigator.sendBeacon === 'function') {
-                navigator.sendBeacon(url, new Blob([body], { type: 'application/json' }));
-                unloadFlushDone = true;
+            // fetch(keepalive) lets the request carry auth headers and outlive the page.
+            // (sendBeacon was dropped: it cannot send headers, so it needed the token in the URL.)
+            var headers = { 'Content-Type': 'application/json' };
+            if (authToken) {
+                headers['Authorization'] = 'Bearer ' + authToken;
+                headers['X-Auth-Token'] = authToken;
             }
+            fetch(url, {
+                method: activeBoardId ? 'PUT' : 'POST',
+                headers: headers,
+                body: body,
+                credentials: 'include',
+                keepalive: true
+            });
+            unloadFlushDone = true;
         } catch (e) { /* best-effort; swallow */ }
     }
 
@@ -5360,6 +5353,10 @@ $(document).ready(function () {
     });
 
     // Refresh mobile list titles when a panel title changes in mobile mode
+    // Title inputs select on focus and blur on Enter. Templates also do this with
+    // inline handlers, but stored panel HTML has those stripped by the sanitizer.
+    $(document).on('focus', 'input.panel-title', function () { this.select(); });
+    $(document).on('keyup', 'input.panel-title', function (e) { if (e.keyCode === 13) this.blur(); });
     $(document).on('input blur', '.panel-title', function () {
         if (mobileState.active) renderMobilePanelList();
     });

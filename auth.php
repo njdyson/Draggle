@@ -2,12 +2,16 @@
 header('Content-Type: application/json');
 require_once __DIR__ . '/db.php';
 
-define('LEGACY_OWNER_EMAIL', draggleConfig('ADMIN_EMAIL'));
+define('ADMIN_EMAIL', draggleConfig('ADMIN_EMAIL'));
 
 $db = getDb();
-ensureUsersTable($db);
-ensureSessionsTable($db);
-ensureUsersColumns($db);
+if (!draggleSchemaChecked('auth-v2')) {
+    ensureUsersTable($db);
+    ensureSessionsTable($db);
+    ensureUsersColumns($db);
+    ensureLoginAttemptsTable($db);
+    draggleMarkSchemaChecked('auth-v2');
+}
 
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 
@@ -43,20 +47,23 @@ switch ($action) {
         $db->prepare("INSERT INTO users (id, email, password_hash, created_at, last_login_at) VALUES (:id, :email, :hash, NOW(), NOW())")
             ->execute([':id' => $userId, ':email' => $email, ':hash' => $hash]);
         $token = createSession($db, $userId);
-        assignLegacyBoards($db, $userId, $email);
         respond(200, ['token' => $token, 'email' => $email, 'userId' => $userId, 'lastBoardId' => null]);
         break;
     case 'login':
+        if (tooManyLoginFailures($db, $email)) {
+            respond(429, ['error' => 'Too many failed attempts. Try again in 15 minutes.']);
+        }
         $stmt = $db->prepare("SELECT id, password_hash FROM users WHERE email = :email LIMIT 1");
         $stmt->execute([':email' => $email]);
         $user = $stmt->fetch();
         if (!$user || !password_verify($password, $user['password_hash'])) {
+            recordLoginFailure($db, $email);
             respond(401, ['error' => 'Invalid credentials']);
         }
+        clearLoginFailures($db, $email);
         $db->prepare("UPDATE users SET last_login_at = NOW() WHERE id = :id")
             ->execute([':id' => $user['id']]);
         $token = createSession($db, $user['id']);
-        assignLegacyBoards($db, $user['id'], $email);
         $lastBoardId = getUserLastBoardId($db, $user['id']);
         respond(200, ['token' => $token, 'email' => $email, 'userId' => $user['id'], 'lastBoardId' => $lastBoardId]);
         break;
@@ -229,9 +236,6 @@ function getBearerToken() {
     if ($header && preg_match('/Bearer\\s(\\S+)/', $header, $matches)) {
         return $matches[1];
     }
-    if (!empty($_GET['token'])) {
-        return preg_replace('/[^a-zA-Z0-9]/', '', $_GET['token']);
-    }
     return null;
 }
 
@@ -263,7 +267,7 @@ function requireAdmin(PDO $db) {
 }
 
 function isAdminEmail($email) {
-    return LEGACY_OWNER_EMAIL !== '' && strtolower((string) $email) === strtolower(LEGACY_OWNER_EMAIL);
+    return ADMIN_EMAIL !== '' && strtolower((string) $email) === strtolower(ADMIN_EMAIL);
 }
 
 function sanitizeUserId($value) {
@@ -448,32 +452,6 @@ function getUserLastBoardId(PDO $db, $userId) {
     return $row ? $row['last_board_id'] : null;
 }
 
-function assignLegacyBoards(PDO $db, $userId, $email) {
-    if (strtolower($email) !== strtolower(LEGACY_OWNER_EMAIL)) {
-        return;
-    }
-    $db->exec("CREATE TABLE IF NOT EXISTS boards_app (
-        id CHAR(36) NOT NULL PRIMARY KEY,
-        title TEXT,
-        background VARCHAR(255),
-        opacity DECIMAL(3,2),
-        font_size INT,
-        show_title TINYINT(1),
-        user_id CHAR(36) NULL,
-        is_public TINYINT(1) NOT NULL DEFAULT 0,
-        data LONGTEXT NOT NULL,
-        created_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
-        updated_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-    ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
-    if (!columnExists($db, 'boards_app', 'user_id')) {
-        $db->exec("ALTER TABLE boards_app ADD COLUMN user_id CHAR(36) NULL");
-    }
-    if (!columnExists($db, 'boards_app', 'is_public')) {
-        $db->exec("ALTER TABLE boards_app ADD COLUMN is_public TINYINT(1) NOT NULL DEFAULT 0");
-    }
-    $stmt = $db->prepare("UPDATE boards_app SET user_id = :uid WHERE user_id IS NULL");
-    $stmt->execute([':uid' => $userId]);
-}
 
 function generateUuid() {
     $data = random_bytes(16);
@@ -486,4 +464,42 @@ function respond($status, array $payload) {
     http_response_code($status);
     echo json_encode($payload);
     exit;
+}
+
+// Login rate limiting: at most 8 failed attempts per email, and 30 per IP
+// address, in any 15 minute window.
+function ensureLoginAttemptsTable(PDO $db) {
+    $db->exec("CREATE TABLE IF NOT EXISTS login_attempts (
+        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        email VARCHAR(190) NOT NULL,
+        ip VARCHAR(64) NOT NULL,
+        attempted_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_login_email (email, attempted_at),
+        INDEX idx_login_ip (ip, attempted_at)
+    ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+}
+
+function clientIp() {
+    return substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 64);
+}
+
+function tooManyLoginFailures(PDO $db, $email) {
+    $db->exec("DELETE FROM login_attempts WHERE attempted_at < NOW() - INTERVAL 1 DAY");
+    $stmt = $db->prepare("SELECT
+        SUM(email = :email) AS by_email,
+        SUM(ip = :ip) AS by_ip
+        FROM login_attempts WHERE attempted_at > NOW() - INTERVAL 15 MINUTE");
+    $stmt->execute([':email' => strtolower(substr($email, 0, 190)), ':ip' => clientIp()]);
+    $row = $stmt->fetch();
+    return ((int) ($row['by_email'] ?? 0)) >= 8 || ((int) ($row['by_ip'] ?? 0)) >= 30;
+}
+
+function recordLoginFailure(PDO $db, $email) {
+    $db->prepare("INSERT INTO login_attempts (email, ip) VALUES (:email, :ip)")
+        ->execute([':email' => strtolower(substr($email, 0, 190)), ':ip' => clientIp()]);
+}
+
+function clearLoginFailures(PDO $db, $email) {
+    $db->prepare("DELETE FROM login_attempts WHERE email = :email")
+        ->execute([':email' => strtolower(substr($email, 0, 190))]);
 }
