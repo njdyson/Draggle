@@ -1,7 +1,9 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { create } from 'zustand';
 import type { BoardData, Panel, Todo } from '../types';
-import { getLayout } from '../board';
+import { getLayout, shelfEntryId, stripMeta } from '../board';
+import { dispatch, useApp } from '../store';
+import { toast } from './Notices';
 import { bodyFor, PANEL_TYPES, PANEL_TYPES_V2, panelTypesFor, listStyleOf } from '../panels/bodies';
 import { docText, isoDate } from '../format2';
 import { SyncBadge } from './Toolbar';
@@ -205,6 +207,9 @@ function MobilePanel({ panel, board, edit, onBack }: { panel: Panel; board: Boar
   const checks = view && todos && todos.length > 0 && listStyleOf(view) === 'checklist';
   const doneCount = todos ? todos.filter((t) => t.checked).length : 0;
   const aiOn = useAi((s) => !!s.status?.configured);
+  const [pickShelf, setPickShelf] = useState(false);
+  const shelves = board.order.filter((id) => board.panels[id].type === 'shelf' && id !== panel.id);
+  const canShelve = edit && panel.type !== 'shelf' && panel.type !== 'area' && shelves.length > 0;
   return (
     <div className="mobile-panel" data-type={panel.type}>
       <div className="mobile-panel-head">
@@ -218,7 +223,33 @@ function MobilePanel({ panel, board, edit, onBack }: { panel: Panel; board: Boar
           </button>
         )}
         <SyncBadge />
+        {canShelve && (
+          <button className="m-shelve" onClick={() => setPickShelf(true)} aria-label="Add to shelf" title="Add to shelf">
+            <Icon name="shelf" />
+          </button>
+        )}
       </div>
+      {pickShelf && (
+        <Sheet title="Add to shelf" onClose={() => setPickShelf(false)}>
+          <div className="m-shelf-pick">
+            {shelves.map((id) => (
+              <button
+                key={id}
+                onClick={() => {
+                  setPickShelf(false);
+                  onBack();
+                  shelveFromPhone(panel, board.panels[id]);
+                }}
+              >
+                <span className="m-icon m-icon-shelf">
+                  <Icon name="shelf" />
+                </span>
+                {board.panels[id].title || 'Shelf'}
+              </button>
+            ))}
+          </div>
+        </Sheet>
+      )}
       <div className="mobile-panel-body">
         <div className="m-panel-top">
           <input
@@ -268,4 +299,21 @@ function MobilePanel({ panel, board, edit, onBack }: { panel: Panel; board: Boar
       </div>
     </div>
   );
+}
+
+// Phones can't drag a panel onto a shelf, so the open panel offers
+// "Add to shelf" instead. Same op as dropping it on the shelf's drop box.
+function shelveFromPhone(panel: Panel, shelf: Panel) {
+  const original = getLayout(panel);
+  dispatch({ type: 'move_to_shelf', panelId: panel.id, shelfId: shelf.id });
+  toast(`Added to ${shelf.title || 'the shelf'}.`, {
+    label: 'Undo',
+    run: () => {
+      const b = useApp.getState().board.local;
+      const entries = b?.panels[shelf.id]?.items || [];
+      const index = entries.findIndex((en) => shelfEntryId(en) === panel.id);
+      if (index < 0) return;
+      dispatch({ type: 'move_from_shelf', shelfId: shelf.id, entryIndex: index, entryId: panel.id, panel: stripMeta(panel), layout: original });
+    },
+  });
 }

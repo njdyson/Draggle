@@ -603,3 +603,33 @@ body:has(.app.narrow) {
 .m-more-icon {
   stroke-width: 3.6;
 }
+
+/* Add to shelf, from an open panel */
+.m-shelve {
+  width: 44px;
+  height: 44px;
+  border-radius: 22px;
+  background: var(--m-field);
+  color: var(--m-text);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  margin-right: 4px;
+}
+.m-shelf-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.m-shelf-pick button {
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 12px;
+  border-radius: 12px;
+  background: var(--m-raised);
+  color: var(--m-text);
+  font-size: 17px;
+  text-align: left;
+}
