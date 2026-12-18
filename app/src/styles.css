@@ -1740,3 +1740,108 @@ li:has(.editable:focus) > .todo-row > .row-actions,
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* AI writing */
+.dialog textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  resize: vertical;
+}
+.dialog .small,
+.muted.small {
+  font-size: 12px;
+}
+.dialog .brief {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.link-button {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent);
+  cursor: pointer;
+  text-align: left;
+}
+.ai-provider {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.ai-provider-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ai-provider .row input {
+  flex: 1;
+  min-width: 0;
+}
+.ai-key-ok {
+  color: var(--accent);
+}
+.ai-settings select {
+  max-width: 60%;
+}
+.ai-context {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ai-context label.check {
+  gap: 6px;
+}
+.ai-panel-picks {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 160px;
+  overflow: auto;
+  padding-left: 14px;
+}
+.ai-go,
+.ai-apply {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dialog button.primary {
+  background: var(--accent);
+  color: #0b1220;
+  font-weight: 600;
+}
+.ai-preview {
+  max-height: 40vh;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: var(--panel);
+}
+.ai-preview-title {
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.ai-preview ul {
+  margin: 0;
+  padding-left: 18px;
+}
+.ai-preview dt {
+  font-weight: 600;
+  margin-top: 6px;
+}
+.ai-preview dd {
+  margin: 2px 0 0;
+  white-space: pre-wrap;
+}
+.m-ai {
+  margin-left: auto;
+  background: none;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 4px 8px;
+}

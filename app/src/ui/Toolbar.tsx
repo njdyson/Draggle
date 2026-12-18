@@ -10,6 +10,8 @@ import type { SyncStatus } from '../sync/engine';
 import { ArchiveDialog, SearchDialog, ShareDialog, TemplatesDialog, exportBoard, useImportBoard } from './Dialogs';
 import { toast } from './Notices';
 import { Icon } from './Icon';
+import { openAiSettings } from './AiDialogs';
+import { useAi } from '../ai';
 
 const STATUS: Record<SyncStatus, string> = {
   loading: 'Loading…',
@@ -45,6 +47,7 @@ export function Toolbar({ board, mobile }: { board: BoardData; mobile: boolean }
   const cryptOpen = useCrypt((s) => !!s.passphrase);
   const [open, setOpen] = useState<'boards' | 'add' | 'user' | 'settings' | 'search' | 'archive' | 'share' | 'templates' | null>(null);
   const importBoard = useImportBoard();
+  const aiOn = useAi((s) => !!s.status?.configured);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -234,6 +237,11 @@ export function Toolbar({ board, mobile }: { board: BoardData; mobile: boolean }
             )}
             <hr />
             <div className="menu-label menu-email">{me?.email}</div>
+            {aiOn && (
+              <button onClick={() => (setOpen(null), openAiSettings())} data-testid="open-ai-settings">
+                AI settings…
+              </button>
+            )}
             {cryptOpen && (
               <button
                 onClick={() => {
@@ -266,6 +274,7 @@ function SettingsDialog({ board, canEdit, isOwner, close }: { board: BoardData; 
     api.listBackgrounds().then(setBgs).catch(() => setBgs([]));
   }, []);
   const set = (settings: Partial<BoardSettings>) => canEdit && dispatch({ type: 'update_board', settings });
+  const aiOn = useAi((st) => !!st.status?.configured);
   return (
     <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && close()}>
       <div className="dialog" role="dialog" aria-label="Board settings">
@@ -300,6 +309,21 @@ function SettingsDialog({ board, canEdit, isOwner, close }: { board: BoardData; 
             <option value="light">Light</option>
           </select>
         </label>
+        {aiOn && (
+          <div className="brief">
+            <div>Board brief for AI</div>
+            <textarea
+              rows={5}
+              defaultValue={s.aiBrief || ''}
+              disabled={!canEdit}
+              maxLength={20000}
+              placeholder="Background the AI should always know on this board: canon, tone, goals, style rules…"
+              onBlur={(e) => e.currentTarget.value !== (s.aiBrief || '') && set({ aiBrief: e.currentTarget.value })}
+              data-testid="ai-brief"
+            />
+            <div className="muted small">Sent with every Write with AI request on this board{s.isPublic ? '. This board is public, so anyone with the link can read the brief.' : '.'}</div>
+          </div>
+        )}
         {isOwner && (
           <>
             <label className="check">

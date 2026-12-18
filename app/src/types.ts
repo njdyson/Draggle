@@ -72,6 +72,7 @@ export type BoardSettings = {
   isPublic?: boolean;
   isDefault?: boolean;
   format?: number; // 2 once the board is upgraded for the new app
+  aiBrief?: string; // sent with every AI request on this board
 };
 
 export type BoardData = {
