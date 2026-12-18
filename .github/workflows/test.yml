@@ -54,7 +54,7 @@ jobs:
         run: |
           mkdir -p /tmp/site
           for f in "$PWD"/*.php "$PWD"/Backgrounds "$PWD"/favicon.ico; do ln -s "$f" /tmp/site/; done
-          ln -s "$PWD/app/dist" /tmp/site/next
+          ln -s "$PWD/app/dist/index.html" "$PWD/app/dist/assets" /tmp/site/
           PHP_CLI_SERVER_WORKERS=6 php -S 127.0.0.1:8098 -t /tmp/site > /tmp/site.log 2>&1 &
           cd app
           npm i --no-save playwright

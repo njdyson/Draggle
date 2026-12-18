@@ -217,7 +217,6 @@ export function Toolbar({ board, mobile }: { board: BoardData; mobile: boolean }
         {open === 'user' && (
           <div className="menu tb-menu right" onMouseLeave={() => setOpen(null)}>
             <div className="menu-label">{me?.email}</div>
-            <a href="../">Open the current app</a>
             <button
               onClick={async () => {
                 setOpen(null);

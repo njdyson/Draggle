@@ -13,3 +13,5 @@ tests/
 DEPLOY.md
 *.md
 app/
+legacy/
+redirects/

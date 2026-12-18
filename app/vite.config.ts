@@ -8,7 +8,7 @@ import react from '@vitejs/plugin-react';
 const php = 'http://127.0.0.1:8099';
 
 export default defineConfig({
-  base: '/next/',
+  base: '/',
   plugins: [react()],
   server: {
     proxy: {

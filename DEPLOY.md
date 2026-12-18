@@ -20,11 +20,11 @@ GitHub is the source of truth. Do not upload files by FTP; changes made on the s
 
 Re-run the Deploy workflow on an earlier commit (Actions > Deploy > Run workflow > choose the branch or tag), or revert the commit on `main` and deploy again.
 
-## The new app (`/next/`)
+## The app
 
-- Source is in `app/` (React, TypeScript, Vite). The deploy workflow builds it and uploads `app/dist/` to `htdocs/next/`; `app/` itself is never uploaded.
-- It uses the same logins (the `authToken` in the browser) and the same boards. It saves through `sync.php`, which applies small operations under a row lock with revisions. The old app still saves whole boards through `board.php`; each such save bumps the board revision so the new app reloads the board instead of merging.
-- Avoid editing the same board in both apps at the same moment until the switch-over: an old-app save overwrites the whole board.
+- Source is in `app/` (React, TypeScript, Vite). The deploy workflow builds it and uploads `app/dist/` to the web root (`index.html` and `assets/`); `app/` itself is never uploaded. `/next/` (the preview address) redirects to `/`.
+- It saves through `sync.php`, which applies small operations under a row lock with revisions. Boards in format 2 (see `app/src/format2.ts`) can only be saved this way; `board.php` refuses whole-board saves to them.
+- The old jQuery app is in `legacy/` for reference and is not deployed.
 
 ## Tests
 

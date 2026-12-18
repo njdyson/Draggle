@@ -4,7 +4,7 @@ import type { BoardData, Panel } from '../types';
 import { getLayout, maxZ, stripMeta, withFreshIds } from '../board';
 import { dispatch, openBoard, refreshBoards, useApp } from '../store';
 import { useView } from '../view';
-import { forBoard } from '../format2';
+import { forBoard, FORMAT, upgradePanel } from '../format2';
 import { panelText } from './PanelFrame';
 import { toast } from './Notices';
 
@@ -294,8 +294,8 @@ export function useImportBoard() {
           const items: Panel[] = Array.isArray(data.items) ? data.items.filter((p: Panel) => p && typeof p.type === 'string').map(withFreshIds) : [];
           const res = await api.importBoard({
             boardTitle: String(data.boardTitle || file.name.replace(/\.json$/i, '') || 'Imported board'),
-            settings: { ...(data.settings || {}), isDefault: false, isPublic: false },
-            items: items.map((p, i) => ({ ...p, layoutDesktop: getLayout((data.items as Panel[]).filter((x) => x && typeof x.type === 'string')[i]) })),
+            settings: { ...(data.settings || {}), isDefault: false, isPublic: false, format: FORMAT },
+            items: items.map((p, i) => upgradePanel({ ...p, layoutDesktop: getLayout((data.items as Panel[]).filter((x) => x && typeof x.type === 'string')[i]) })),
           });
           await refreshBoards();
           await openBoard(res.boardId);

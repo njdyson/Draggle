@@ -92,7 +92,8 @@ export const api = {
   createBoard: (title: string) =>
     request<{ boardId: string }>('board.php', {
       method: 'POST',
-      body: JSON.stringify({ boardTitle: title, settings: {}, items: [] }),
+      // New boards start in the current format.
+      body: JSON.stringify({ boardTitle: title, settings: { format: 2 }, items: [] }),
     }),
   deleteBoard: (id: string) => request<unknown>(`board.php?id=${encodeURIComponent(id)}`, { method: 'DELETE' }),
   loadBoard: (id: string, since?: number) =>
