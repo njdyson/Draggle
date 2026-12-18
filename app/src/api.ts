@@ -67,6 +67,25 @@ export const api = {
     request<{ verified: boolean }>('auth.php?action=verify_password', { method: 'POST', body: JSON.stringify({ password }) }),
   listBackgrounds: () =>
     request<{ backgrounds: { file: string; label: string }[] }>('backgrounds.php').then((r) => r.backgrounds || []),
+  shares: (boardId: string) =>
+    request<{ shares: { userId: string; email: string; sharedAt: string }[] }>(`board.php?action=shares&boardId=${encodeURIComponent(boardId)}`).then((r) => r.shares || []),
+  addShare: (boardId: string, email: string) =>
+    request<unknown>('board.php?action=shares', { method: 'POST', body: JSON.stringify({ boardId, email }) }),
+  removeShare: (boardId: string, userId: string) =>
+    request<unknown>('board.php?action=shares', { method: 'DELETE', body: JSON.stringify({ boardId, userId }) }),
+  archives: () =>
+    request<{ archives: ArchiveItem[] }>('board.php?action=archive&list=1&include=content').then((r) => r.archives || []),
+  deleteArchive: (archiveId: string) =>
+    request<unknown>('board.php?action=archive', { method: 'POST', body: JSON.stringify({ delete: true, archiveId }) }),
+  templates: () =>
+    request<{ templates: TemplateItem[] }>('board.php?action=templates&include=data').then((r) => r.templates || []),
+  saveTemplate: (name: string, template: Panel) =>
+    request<{ templateId: string }>('board.php?action=templates', { method: 'POST', body: JSON.stringify({ name, template }) }),
+  deleteTemplate: (id: string) => request<unknown>(`board.php?action=templates&id=${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  listBoardsWithContent: () =>
+    request<{ boards: (BoardListItem & { content?: string })[] }>('board.php?list=1&include=content').then((r) => r.boards || []),
+  importBoard: (board: { boardTitle: string; settings: BoardSettings; items: Panel[] }) =>
+    request<{ boardId: string }>('board.php', { method: 'POST', body: JSON.stringify(board) }),
   logout: () => request<unknown>('auth.php?action=logout', { method: 'POST', body: '{}' }),
   listBoards: () =>
     request<{ boards: BoardListItem[] }>('board.php?list=1').then((r) => r.boards || []),
@@ -108,3 +127,15 @@ export type SyncResponse = {
 };
 
 export type PostResponse = { rev: number; results: OpResult[]; panels: Panel[]; deleted: string[] };
+
+export type ArchiveItem = {
+  id: string;
+  panel_title: string | null;
+  panel_type: string | null;
+  board_id: string | null;
+  board_title: string | null;
+  archived_at: string;
+  content?: string;
+};
+
+export type TemplateItem = { id: string; name: string; type: string; updated_at: string; template: Panel };

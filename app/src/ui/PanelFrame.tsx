@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
 import type { BoardData, Layout, Panel } from '../types';
-import { clampLayout, getLayout, maxZ, newId, shelfEntryId, stripMeta } from '../board';
+import { clampLayout, getLayout, maxZ, shelfEntryId, stripMeta, withFreshIds } from '../board';
 import { BODIES } from '../panels/bodies';
 import { ShelfBody } from './Shelf';
 import { dispatch, useApp } from '../store';
@@ -8,6 +8,7 @@ import { useView } from '../view';
 import { api } from '../api';
 import { toast } from './Notices';
 import { toPlain } from '../html';
+import { saveAsTemplate } from './Dialogs';
 
 const SNAP = 8; // screen pixels
 const GAP = 10; // board pixels between snapped panels
@@ -274,9 +275,10 @@ function PanelMenu({ panel, board, edit, close, update }: { panel: Panel; board:
           {item('Duplicate', () =>
             dispatch({
               type: 'create_panel',
-              panel: { ...stripMeta(panel), id: newId(panel.type), title: `${panel.title || ''} copy`.trim(), layoutDesktop: { ...l, left: l.left + 30, top: l.top + 30, zIndex: maxZ(board) + 1 } },
+              panel: { ...withFreshIds(panel), title: `${panel.title || ''} copy`.trim(), layoutDesktop: { ...l, left: l.left + 30, top: l.top + 30, zIndex: maxZ(board) + 1 } },
             }),
           )}
+          {panel.type !== 'shelf' && item('Save as template', () => void saveAsTemplate(panel))}
           {panel.type === 'list' && item(panel.listStyle === 'unordered' ? 'Numbered list' : 'Bulleted list', () => update({ listStyle: panel.listStyle === 'unordered' ? 'ordered' : 'unordered' }))}
           {panel.type === 'checklist' && item('Remove completed', () => update({ todos: (panel.todos || []).filter((t) => !t.checked) }))}
           {panel.type === 'process' && item(panel.showNumbers === false ? 'Show numbers' : 'Hide numbers', () => update({ showNumbers: panel.showNumbers === false }))}
@@ -318,6 +320,11 @@ function PanelMenu({ panel, board, edit, close, update }: { panel: Panel; board:
                 ))}
             </div>
           )}
+          {panel.type !== 'shelf' &&
+            item('Archive panel', () => {
+              dispatch({ type: 'archive_panel', panelId: panel.id });
+              toast(`Archived "${panel.title || 'panel'}". Find it under Archive in the board menu.`);
+            })}
           {item(
             'Delete panel',
             () => {

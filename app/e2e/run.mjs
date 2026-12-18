@@ -359,6 +359,69 @@ await test('public boards are view-only for other people', async (newPage) => {
   assert.equal(await other.getByPlaceholder(/Add new/).count(), 0);
 });
 
+await test('archive a panel, then restore it from the archive', async (newPage) => {
+  const page = await newPage();
+  await register(page);
+  const list = await addPanel(page, 'Checklist');
+  await addTodo(list, 'Keep me safe');
+  await saved(page);
+  page.on('dialog', (d) => d.accept());
+  await list.getByLabel('Panel menu').click();
+  await page.getByRole('button', { name: 'Archive panel' }).click();
+  await saved(page);
+  assert.equal(await page.getByText('Keep me safe').count(), 0);
+  await page.getByTestId('board-picker').click();
+  await page.getByTestId('open-archive').click();
+  await page.getByRole('button', { name: 'Restore here' }).first().click();
+  await page.getByRole('button', { name: 'Close' }).click();
+  await saved(page);
+  await page.getByText('Keep me safe').waitFor();
+  await page.reload();
+  await saved(page);
+  await page.getByText('Keep me safe').waitFor();
+  const data = await boardJson(page);
+  assert.equal((data.items || []).filter((p) => p.type === 'checklist').length, 1);
+});
+
+await test('save a panel as a template and add it again', async (newPage) => {
+  const page = await newPage();
+  await register(page);
+  const list = await addPanel(page, 'Checklist');
+  await addTodo(list, 'Template item');
+  await saved(page);
+  page.on('dialog', (d) => (d.type() === 'prompt' ? d.accept('My template') : d.accept()));
+  await list.getByLabel('Panel menu').click();
+  await page.getByRole('button', { name: 'Save as template' }).click();
+  await page.getByText('as a template').waitFor();
+  await page.getByRole('button', { name: '+ Panel' }).click();
+  await page.getByRole('button', { name: 'From a template…' }).click();
+  await page.getByRole('button', { name: /My template/ }).click();
+  await saved(page);
+  assert.equal(await page.getByText('Template item').count(), 2);
+  const data = await boardJson(page);
+  const lists = (data.items || []).filter((p) => p.type === 'checklist');
+  assert.equal(lists.length, 2);
+  assert.notEqual(lists[0].todos[0].id, lists[1].todos[0].id);
+});
+
+await test('search finds panels on this board and other boards', async (newPage) => {
+  const page = await newPage();
+  await register(page);
+  const list = await addPanel(page, 'Checklist');
+  await addTodo(list, 'Needle on first board');
+  await saved(page);
+  page.on('dialog', (d) => (d.type() === 'prompt' ? d.accept('Second board') : d.accept()));
+  await page.getByTestId('board-picker').click();
+  await page.getByRole('button', { name: '+ New board' }).click();
+  await page.getByTestId('board-picker').filter({ hasText: 'Second board' }).waitFor();
+  await saved(page);
+  await page.keyboard.press('Control+k');
+  await page.getByTestId('search-input').fill('needle');
+  await page.locator('.result').filter({ hasText: 'Needle on first board' }).click();
+  await saved(page);
+  await page.getByText('Needle on first board').waitFor();
+});
+
 await browser.close();
 const failed = results.filter(([, ok]) => !ok).length;
 console.log(`\n${results.length} tests, ${failed} failed`);

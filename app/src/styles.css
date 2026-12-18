@@ -806,3 +806,81 @@ li:hover > div > .row-actions,
 .narrow .row-actions {
   opacity: 1;
 }
+
+/* Search, archive, share and template dialogs */
+.dialog.wide {
+  width: min(640px, 94vw);
+}
+.dialog input[type='text'],
+.dialog input[type='email'],
+.dialog input:not([type]) {
+  width: 100%;
+  box-sizing: border-box;
+}
+.results {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 50vh;
+  overflow: auto;
+}
+.result {
+  text-align: left;
+  background: transparent;
+  border: 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  color: inherit;
+  cursor: pointer;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.result:hover {
+  background: rgba(127, 127, 127, 0.15);
+}
+.result-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+}
+.result-row > span {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.muted {
+  opacity: 0.65;
+  font-size: 0.9em;
+}
+.row {
+  display: flex;
+  gap: 8px;
+}
+.row input {
+  flex: 1;
+}
+.empty {
+  opacity: 0.6;
+  padding: 4px 8px;
+}
+.error {
+  color: var(--danger);
+}
+.flash {
+  animation: flash 1.2s ease-out;
+}
+@keyframes flash {
+  0%,
+  40% {
+    box-shadow: 0 0 0 4px var(--accent);
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}

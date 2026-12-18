@@ -237,6 +237,21 @@ http('POST', "$base/board.php", $carol['token'], ['boardId' => $board3, 'boardTi
 $r = http('POST', "$base/sync.php?board=$boardId", $alice['token'], ['ops' => [op('move_to_board', ['panelId' => 'a', 'targetBoardId' => $board3])]]);
 check($r['body']['results'][0]['reason'] === 'target_denied', 'cannot move a panel to a board you cannot edit');
 
+echo "Archive and restore\n";
+http('POST', "$base/sync.php?board=$boardId", $alice['token'], ['ops' => [op('create_panel', ['panel' => panel('arch', 'note', ['title' => 'Archive me', 'content' => '<p>Findable words</p>'])])]]);
+$r = http('POST', "$base/sync.php?board=$boardId", $alice['token'], ['ops' => [op('archive_panel', ['panelId' => 'arch'])]]);
+$archiveId = $r['body']['results'][0]['archiveId'] ?? null;
+check($r['body']['results'][0]['status'] === 'applied' && $archiveId && in_array('arch', $r['body']['deleted'], true), 'archive removes the panel and returns the archive id');
+$row = $pdo->query("SELECT panel_title, search_text, board_id FROM panel_archives WHERE id = '$archiveId'")->fetch();
+check($row && $row['panel_title'] === 'Archive me' && str_contains($row['search_text'], 'Findable words') && $row['board_id'] === $boardId, 'archive row has title, search text and board');
+$r = http('POST', "$base/sync.php?board=$boardId", $bob['token'], ['ops' => [op('restore_archive', ['archiveId' => $archiveId])]]);
+check($r['body']['results'][0]['reason'] === 'missing', "someone else cannot restore your archived panel");
+$r = http('POST', "$base/sync.php?board=$boardId", $alice['token'], ['ops' => [op('restore_archive', ['archiveId' => $archiveId, 'layout' => ['left' => 700, 'top' => 20]])]]);
+$p = findPanel($r['body']['panels'], 'arch');
+check($r['body']['results'][0]['status'] === 'applied' && $p && $p['content'] === '<p>Findable words</p>' && $p['layoutDesktop']['left'] === 700, 'restore puts the panel back where asked');
+check((int) $pdo->query("SELECT COUNT(*) FROM panel_archives WHERE id = '$archiveId'")->fetchColumn() === 0, 'restored panel leaves the archive');
+check(http('POST', "$base/sync.php?board=$boardId", $alice['token'], ['ops' => [op('archive_panel', ['panelId' => 'shelf1'])]])['body']['results'][0]['reason'] === 'invalid', 'shelves cannot be archived');
+
 echo "Old app save forces a reload\n";
 $r = http('GET', "$base/sync.php?board=$boardId", $alice['token']);
 $before = $r['body']['rev'];

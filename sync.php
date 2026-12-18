@@ -597,6 +597,66 @@ function syncApplyOp(array &$data, array $op, array &$ctx)
             array_splice($data['items'], $idx, 1);
             syncMarkDeleted($ctx, $panelId);
             return ['status' => 'applied', 'targetPanelId' => $panel['id']];
+
+        case 'archive_panel':
+            // Archive and removal happen in the same transaction.
+            $panelId = $op['panelId'] ?? null;
+            if (!syncValidId($panelId)) {
+                return syncReject('invalid');
+            }
+            $idx = syncFindPanelIndex($data['items'], $panelId);
+            if ($idx < 0) {
+                return syncReject(syncIsTombstoned($ctx, $panelId) ? 'deleted' : 'missing');
+            }
+            $panel = syncCleanPanel($data['items'][$idx]);
+            if (($panel['type'] ?? '') === 'shelf') {
+                return syncReject('invalid');
+            }
+            $archiveId = syncUuid();
+            $ctx['db']->prepare("INSERT INTO panel_archives (id, user_id, board_id, board_title, panel_id, panel_title, panel_type, search_text, data, archived_at)
+                VALUES (:id, :uid, :bid, :btitle, :pid, :ptitle, :ptype, :search, :data, NOW())")->execute([
+                ':id' => $archiveId,
+                ':uid' => $ctx['user']['id'],
+                ':bid' => $ctx['boardId'],
+                ':btitle' => mb_substr((string) ($data['boardTitle'] ?? ''), 0, 255) ?: null,
+                ':pid' => mb_substr($panelId, 0, 190),
+                ':ptitle' => mb_substr((string) ($panel['title'] ?? ''), 0, 255) ?: null,
+                ':ptype' => mb_substr((string) ($panel['type'] ?? ''), 0, 50) ?: null,
+                ':search' => syncPanelSearchText($panel) ?: null,
+                ':data' => json_encode($panel),
+            ]);
+            array_splice($data['items'], $idx, 1);
+            syncMarkDeleted($ctx, $panelId);
+            return ['status' => 'applied', 'archiveId' => $archiveId];
+
+        case 'restore_archive':
+            $archiveId = $op['archiveId'] ?? null;
+            if (!syncValidBoardId($archiveId)) {
+                return syncReject('invalid');
+            }
+            $stmt = $ctx['db']->prepare("SELECT data FROM panel_archives WHERE id = :id AND user_id = :uid LIMIT 1 FOR UPDATE");
+            $stmt->execute([':id' => $archiveId, ':uid' => $ctx['user']['id']]);
+            $row = $stmt->fetch();
+            if (!$row) {
+                return syncReject('missing');
+            }
+            $panel = json_decode($row['data'] ?? '', true);
+            if (!is_array($panel) || !is_string($panel['type'] ?? null)) {
+                return syncReject('invalid');
+            }
+            $panel = syncCleanPanel($panel);
+            if (!syncValidId($panel['id'] ?? null) || syncFindPanelIndex($data['items'], $panel['id']) >= 0) {
+                $panel['id'] = syncNewPanelId($panel['type']);
+            }
+            unset($panel['lastShelfId']);
+            syncApplyLayout($panel, is_array($op['layout'] ?? null) ? $op['layout'] : ($panel['layoutDesktop'] ?? []));
+            syncStamp($panel, $rev, 'all', array_keys(syncContentFields($panel)), $ctx['clientId']);
+            $data['items'][] = $panel;
+            $ctx['untombstone'][$panel['id']] = true;
+            unset($ctx['tombstones'][$panel['id']]);
+            $ctx['db']->prepare("DELETE FROM panel_archives WHERE id = :id AND user_id = :uid")->execute([':id' => $archiveId, ':uid' => $ctx['user']['id']]);
+            syncMarkChanged($ctx, $panel['id']);
+            return ['status' => 'applied', 'panelId' => $panel['id']];
     }
     return syncReject('unknown_type');
 }

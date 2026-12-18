@@ -6,6 +6,8 @@ import { fitToWindow, addPanelAt } from './Canvas';
 import { PANEL_TYPES } from '../panels/bodies';
 import type { BoardData, BoardSettings } from '../types';
 import type { SyncStatus } from '../sync/engine';
+import { ArchiveDialog, SearchDialog, ShareDialog, TemplatesDialog, exportBoard, useImportBoard } from './Dialogs';
+import { toast } from './Notices';
 
 const STATUS: Record<SyncStatus, string> = {
   loading: 'Loading…',
@@ -38,7 +40,19 @@ export function Toolbar({ board, mobile }: { board: BoardData; mobile: boolean }
   const boardId = useApp((s) => s.board.boardId);
   const access = useApp((s) => s.board.access);
   const zoom = useView((s) => s.zoom);
-  const [open, setOpen] = useState<'boards' | 'add' | 'user' | 'settings' | null>(null);
+  const [open, setOpen] = useState<'boards' | 'add' | 'user' | 'settings' | 'search' | 'archive' | 'share' | 'templates' | null>(null);
+  const importBoard = useImportBoard();
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setOpen('search');
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const setZoomCentered = (z: number) => {
     const v = useView.getState();
@@ -90,7 +104,35 @@ export function Toolbar({ board, mobile }: { board: BoardData; mobile: boolean }
                 Rename board
               </button>
             )}
-            <button onClick={() => (setOpen(null), setOpen('settings'))}>Board settings</button>
+            <button onClick={() => setOpen('settings')}>Board settings</button>
+            {access.owner && <button onClick={() => setOpen('share')}>Share…</button>}
+            <button onClick={() => setOpen('search')}>Search (Ctrl+K)</button>
+            <button onClick={() => setOpen('archive')} data-testid="open-archive">
+              Archive
+            </button>
+            <hr />
+            <button onClick={() => (setOpen(null), exportBoard(board))}>Export board</button>
+            <button onClick={() => (setOpen(null), importBoard())}>Import board…</button>
+            {access.owner && (
+              <button
+                className="danger"
+                onClick={async () => {
+                  setOpen(null);
+                  if (!window.confirm(`Delete the board "${board.title || 'Untitled'}" and everything on it? This cannot be undone.`)) return;
+                  try {
+                    await api.deleteBoard(boardId!);
+                    await refreshBoards();
+                    const next = useApp.getState().boards[0];
+                    if (next) await openBoard(next.id);
+                    toast('Board deleted.');
+                  } catch (e) {
+                    toast(`Could not delete the board: ${e instanceof Error ? e.message : ''}`);
+                  }
+                }}
+              >
+                Delete board
+              </button>
+            )}
           </div>
         )}
         {access.edit && !mobile && (
@@ -112,6 +154,8 @@ export function Toolbar({ board, mobile }: { board: BoardData; mobile: boolean }
                     {t.label}
                   </button>
                 ))}
+                <hr />
+                <button onClick={() => setOpen('templates')}>From a template…</button>
               </div>
             )}
           </span>
@@ -146,6 +190,10 @@ export function Toolbar({ board, mobile }: { board: BoardData; mobile: boolean }
           </div>
         )}
       </div>
+      {open === 'search' && <SearchDialog board={board} close={() => setOpen(null)} />}
+      {open === 'archive' && <ArchiveDialog board={board} close={() => setOpen(null)} />}
+      {open === 'share' && boardId && <ShareDialog boardId={boardId} close={() => setOpen(null)} />}
+      {open === 'templates' && <TemplatesDialog board={board} close={() => setOpen(null)} />}
       {open === 'settings' && <SettingsDialog board={board} canEdit={access.edit} isOwner={access.owner} close={() => setOpen(null)} />}
     </header>
   );

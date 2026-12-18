@@ -86,6 +86,8 @@ export type Op = OpBase &
     | { type: 'move_from_shelf'; shelfId: string; entryIndex: number; entryId?: string; panel: Panel; layout?: Partial<Layout> }
     | { type: 'move_item'; fromPanelId: string; toPanelId: string; itemId: string; toIndex?: number }
     | { type: 'move_to_board'; panelId: string; targetBoardId: string }
+    | { type: 'archive_panel'; panelId: string }
+    | { type: 'restore_archive'; archiveId: string; layout?: Partial<Layout> }
   );
 
 // Distributes Omit over the union so callers can build an op without an id.

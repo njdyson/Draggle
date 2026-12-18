@@ -156,7 +156,10 @@ export function applyOp(b: BoardData, op: Op): BoardData {
       return next;
     }
     case 'move_to_board':
+    case 'archive_panel':
       return removePanel(b, op.panelId);
+    case 'restore_archive':
+      return b; // the server sends the restored panel back
   }
   return b;
 }
@@ -193,4 +196,23 @@ export function boardExtent(b: BoardData): { width: number; height: number } {
 
 export function newId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+// Fresh ids for a copied panel and everything inside it, so a template or
+// duplicate never shares item ids with the original.
+export function withFreshIds(p: Panel): Panel {
+  const fresh = (prefix: string) => newId(prefix);
+  const out: Panel = { ...stripMeta(p), id: fresh(p.type === 'qna' ? 'qna' : p.type || 'panel') };
+  delete out.lastShelfId;
+  if (Array.isArray(p.todos)) {
+    out.todos = p.todos.map((t) => ({
+      ...t,
+      id: fresh('todo'),
+      subtasks: Array.isArray(t.subtasks) ? t.subtasks.map((s) => ({ ...s, id: fresh('subtask') })) : t.subtasks,
+    }));
+  }
+  if (Array.isArray(p.steps)) out.steps = p.steps.map((s) => ({ ...s, id: fresh('step') }));
+  if (Array.isArray(p.qa)) out.qa = p.qa.map((q) => ({ ...q, id: fresh('qa') }));
+  if (Array.isArray(p.links)) out.links = p.links.map((l) => ({ ...l, id: fresh('link') }));
+  return out;
 }
