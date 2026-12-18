@@ -2,14 +2,20 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Draggle</title>
     <script>
         (function() {
             try {
+                var mode = localStorage.getItem('lastBackgroundMode');
                 var bg = localStorage.getItem('lastBackground');
-                if (bg) {
+                var color = localStorage.getItem('lastBackgroundColor') || '#303030';
+                if (mode === 'color') {
+                    document.documentElement.style.setProperty('--initial-background', 'none');
+                    document.documentElement.style.setProperty('--background-color', color);
+                } else if (bg) {
                     document.documentElement.style.setProperty('--initial-background', 'url("Backgrounds/' + bg + '")');
+                    document.documentElement.style.setProperty('--background-color', color);
                 }
             } catch (e) {}
         })();
@@ -20,20 +26,96 @@
     <link rel="icon" type="image/x-icon" href="favicon.ico">
 </head>
 <body>
+<div id="auth-screen" class="auth-screen" aria-live="polite">
+    <div class="auth-card">
+        <img src="Draggle Logo.png" alt="Draggle logo" class="auth-logo" width="120" height="120">
+        <div class="auth-title">Draggle</div>
+        <div class="auth-subtitle">Sign in to your boards or create an account.</div>
+        <div id="auth-message" class="auth-message" role="status"></div>
+        <div class="auth-tabs">
+            <button id="show-login" class="auth-tab active" type="button">Login</button>
+            <button id="show-register" class="auth-tab" type="button">Register</button>
+        </div>
+        <form id="login-form" class="auth-form">
+            <label for="login-email">Email</label>
+            <input type="email" id="login-email" required autocomplete="username">
+            <label for="login-password">Password</label>
+            <input type="password" id="login-password" required autocomplete="current-password">
+            <button type="submit" class="auth-submit">Login</button>
+        </form>
+        <form id="register-form" class="auth-form" hidden>
+            <label for="register-email">Email</label>
+            <input type="email" id="register-email" required autocomplete="username">
+            <label for="register-password">Password</label>
+            <input type="password" id="register-password" required minlength="6" autocomplete="new-password">
+            <label for="register-password-confirm">Confirm Password</label>
+            <input type="password" id="register-password-confirm" required minlength="6" autocomplete="new-password">
+            <button type="submit" class="auth-submit">Create account</button>
+        </form>
+        <div class="auth-help">You will stay signed in on this device.</div>
+    </div>
+</div>
 
+<div id="public-banner" class="public-banner" hidden>
+    Viewing a public board. Log in to edit or save.
+</div>
 
 <div id="canvas">
     <div id="canvasTitle" class="editable-title">New Board</div>
-    <div id="bottom-nav" class="navbar">
-        <button id="addChecklist" class="button">Add Checklist</button>
-        <button id="addNote" class="button">Add Note</button>
-        <button id="addTable">Add Table</button>
-        <button id="addProcess">Add Process</button>
-        <button id="addLinkPanel">Add Links</button>
-        <div style="width:20px;"></div>
-        <button id="newBoard">New Board</button>
-        <button id="deleteBoard">Delete Board</button>
-        <button id="settings" class="button">Board Settings</button>
+    <button id="boardsQuickToggle" class="boards-icon" aria-label="Boards"></button>
+    <div id="board-menu" class="board-menu">
+        <button id="boardMenuToggle" class="board-menu-toggle" aria-label="Board menu" aria-expanded="false"></button>
+            <div id="boardMenuPanel" class="board-menu-panel" aria-hidden="true">
+            <div id="boardUser" class="board-menu-user"></div>
+            <button id="newBoard">New Board</button>
+            <button id="deleteBoard">Delete Board</button>
+            <button id="exportBoard">Export</button>
+            <button id="importBoard">Import</button>
+            <button id="openArchive">Search Archive</button>
+            <button id="searchBoard">Search Board</button>
+            <button id="tidyShelves">Tidy Shelves</button>
+            <button id="autoLayout">Auto Layout</button>
+            <button id="settings" class="button">Board Settings</button>
+            <button id="shareBoard" class="button">Share Board</button>
+            <button id="logout">Log out</button>
+        </div>
+    </div>
+    <input type="file" id="import-file-input" accept="application/json" style="display:none;">
+</div>
+
+<button id="save-status" class="save-status saved" type="button" aria-label="Save status" title="All changes saved">Saved</button>
+
+<div id="mobile-shell" class="mobile-shell" hidden>
+    <div id="mobile-list-view" class="mobile-list-view">
+        <div class="mobile-list-header">
+            <div id="mobile-board-title" class="mobile-list-title">Board</div>
+            <button id="mobile-switch-board" class="mobile-switch-board" type="button">Boards</button>
+            <button id="mobile-archive-btn" class="mobile-switch-board" type="button">Archive</button>
+            <button id="mobile-login-btn" class="mobile-switch-board" type="button">Login</button>
+            <button id="mobile-logout-btn" class="mobile-switch-board" type="button" hidden>Logout</button>
+        </div>
+        <div id="mobile-panel-list" class="mobile-panel-list" role="list"></div>
+        <div class="mobile-add-wrapper">
+            <button id="mobile-add-panel" class="mobile-add-button" type="button">Add panel</button>
+            <div id="mobile-add-menu" class="mobile-add-menu" hidden>
+                <button type="button" data-panel-type="note">Note</button>
+                <button type="button" data-panel-type="checklist">Checklist</button>
+                <button type="button" data-panel-type="process">Process</button>
+                <button type="button" data-panel-type="qna">Q&A</button>
+                <button type="button" data-panel-type="table">Table</button>
+                <button type="button" data-panel-type="image">Image</button>
+                <button type="button" data-panel-type="links">Links</button>
+                <button type="button" data-panel-type="list">List</button>
+                <button type="button" data-panel-type="shelf">Shelf</button>
+            </div>
+        </div>
+    </div>
+    <div id="mobile-panel-view" class="mobile-panel-view" hidden>
+        <div class="mobile-panel-bar">
+            <button id="mobile-back" class="mobile-back" type="button">Back</button>
+            <div id="mobile-panel-title" class="mobile-panel-title"></div>
+        </div>
+        <div id="mobile-panel-stage" class="mobile-panel-stage"></div>
     </div>
 </div>
 

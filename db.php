@@ -1,16 +1,30 @@
 <?php
-// Simple PDO connection helper. Configure via environment variables:
-// DB_HOST, DB_NAME, DB_USER, DB_PASS
+// Simple PDO connection helper. Settings come from environment variables
+// (DB_HOST, DB_NAME, DB_USER, DB_PASS) or from config.php next to this file
+// (copy config.sample.php; config.php is never committed).
+if (is_file(__DIR__ . '/config.php')) {
+    require_once __DIR__ . '/config.php';
+}
+
+function draggleConfig($name, $default = '') {
+    $env = getenv($name);
+    if ($env !== false && $env !== '') {
+        return $env;
+    }
+    $const = 'DRAGGLE_' . $name;
+    return defined($const) ? constant($const) : $default;
+}
+
 function getDb() {
     static $pdo = null;
     if ($pdo) {
         return $pdo;
     }
 
-    $host = getenv('DB_HOST') ?: '127.0.0.1';
-    $db   = getenv('DB_NAME') ?: 'draggle';
-    $user = getenv('DB_USER') ?: 'root';
-    $pass = getenv('DB_PASS') ?: '';
+    $host = draggleConfig('DB_HOST', '127.0.0.1');
+    $db   = draggleConfig('DB_NAME', 'draggleapp');
+    $user = draggleConfig('DB_USER');
+    $pass = draggleConfig('DB_PASS');
     $charset = 'utf8mb4';
 
     $dsn = "mysql:host=$host;dbname=$db;charset=$charset";
