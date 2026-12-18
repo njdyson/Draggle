@@ -290,7 +290,6 @@ select {
   padding: 4px 6px;
   background: var(--panel-head);
   border-radius: var(--radius) var(--radius) 0 0;
-  cursor: grab;
   position: relative;
   touch-action: none;
 }
@@ -298,8 +297,60 @@ select {
   color: var(--muted);
   font-size: 12px;
   letter-spacing: -2px;
-  padding: 0 4px;
+  padding: 4px 6px;
+  margin: -4px 0 -4px -4px;
   user-select: none;
+  cursor: grab;
+  touch-action: none;
+  border-radius: 4px;
+}
+.grip:hover {
+  background: rgba(127, 127, 127, 0.18);
+  color: inherit;
+}
+.panel-expand-button {
+  opacity: 0;
+}
+.panel:hover .panel-expand-button,
+.focus-head .panel-expand-button {
+  opacity: 0.7;
+}
+
+/* Full-screen panel */
+.focus-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2500;
+  background: rgba(0, 0, 0, 0.45);
+  display: grid;
+  place-items: center;
+}
+.focus-panel {
+  width: min(960px, 94vw);
+  height: min(88vh, 1100px);
+  background: var(--panel);
+  color: var(--text);
+  border-radius: 12px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.focus-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 14px;
+  background: var(--panel-head);
+}
+.focus-head .panel-title {
+  font-size: 1.2em;
+}
+.focus-body {
+  flex: 1;
+  overflow: auto;
+  padding: 12px 18px;
+  font-size: 1.08em;
 }
 .panel-title {
   flex: 1;
