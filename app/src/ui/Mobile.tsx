@@ -10,6 +10,9 @@ import { toPlain } from '../html';
 import { addPanelAt } from './Canvas';
 import { isEncrypted } from '../crypto';
 import { EncryptedOverlay, usePanelView } from './Encrypted';
+import { Icon, type IconName } from './Icon';
+
+export { Icon };
 
 // Phones and narrow windows: the board as a list of cards (in reading
 // order), each opening full screen. Same data and editors as the canvas.
@@ -163,7 +166,7 @@ function typeLabel(type: string) {
 
 function meta(p: Panel): string {
   const type = typeLabel(p.type);
-  if (isEncrypted(p)) return `${type} · 🔐 encrypted`;
+  if (isEncrypted(p)) return `${type} · encrypted`;
   if (p.todos) {
     const open = p.todos.filter((t) => !t.checked).length;
     if (listStyleOf(p) !== 'checklist') return `${type} · ${p.todos.length} item${p.todos.length === 1 ? '' : 's'}`;
@@ -184,38 +187,10 @@ function searchText(p: Panel): string {
   return parts.join(' ').toLowerCase();
 }
 
-type IconName = 'list' | 'note' | 'shelf' | 'table' | 'links' | 'image' | 'qna' | 'area' | 'search' | 'plus' | 'chevron' | 'back' | 'user' | 'down' | 'more';
-
 function iconFor(type: string, p?: Panel): IconName {
   if (type === 'checklist' || type === 'process' || type === 'list') return 'list';
   if (['note', 'shelf', 'table', 'links', 'image', 'qna', 'area'].includes(type)) return type as IconName;
   return p?.todos ? 'list' : 'note';
-}
-
-const PATHS: Record<IconName, string> = {
-  list: 'm4 7 2 2 3-3M4 15l2 2 3-3M13 8h7M13 16h7',
-  note: 'M6 3h9l4 4v14H6zM9 11h7M9 15h7',
-  shelf: 'M4 4h16v6H4zM4 14h16v6H4z',
-  table: 'M3 4h18v16H3zM3 10h18M9 10v10',
-  links: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
-  image: 'M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 6M15 9h.01',
-  qna: 'M8 9a4 4 0 1 1 5 3.9V15M13 19h.01',
-  area: 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4',
-  search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.5-3.5',
-  plus: 'M12 5v14M5 12h14',
-  chevron: 'm9 6 6 6-6 6',
-  back: 'm15 6-6 6 6 6',
-  user: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 21c1.5-4 4.5-6 8-6s6.5 2 8 6',
-  down: 'm6 9 6 6 6-6',
-  more: 'M5 12h.01M12 12h.01M19 12h.01',
-};
-
-export function Icon({ name, className }: { name: IconName; className?: string }) {
-  return (
-    <svg className={`m-svg ${className || ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d={PATHS[name]} />
-    </svg>
-  );
 }
 
 function MobilePanel({ panel, board, edit, onBack }: { panel: Panel; board: BoardData; edit: boolean; onBack: () => void }) {
@@ -262,7 +237,7 @@ function MobilePanel({ panel, board, edit, onBack }: { panel: Panel; board: Boar
           {!view ? (
             <EncryptedOverlay panel={panel} state={pv.state} />
           ) : panel.contentLocked ? (
-            <div className="locked">🔒 Content locked. Open it on the canvas view to unlock.</div>
+            <div className="locked"><Icon name="lock" className="ico" /> Content locked. Open it on the canvas view to unlock.</div>
           ) : panel.type === 'shelf' ? (
             <ul className="shelf-list">
               {(panel.items || []).map((e, i) => (

@@ -11,6 +11,7 @@ import { newId } from '../board';
 import { dispatch, useApp } from '../store';
 import { isEncrypted } from '../crypto';
 import { toast } from '../ui/Notices';
+import { Icon } from '../ui/Icon';
 
 export type BodyProps = {
   panel: Panel;
@@ -191,7 +192,7 @@ export function ListBody({ panel, edit, update }: BodyProps) {
                   )}
                   {!t.date && (
                     <button title="Add a date" onClick={() => setDateFor(t.id)}>
-                      📅
+                      <Icon name="calendar" className="ico" />
                     </button>
                   )}
                   <button title="Delete" onClick={() => setTodos(todos.filter((x) => x.id !== t.id))}>
@@ -287,7 +288,7 @@ export function NoteBody({ panel, edit, update }: BodyProps) {
               if (url) exec('createLink', url);
             }}
           >
-            🔗
+            <Icon name="links" className="ico" />
           </button>
         </div>
       )}

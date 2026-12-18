@@ -1700,3 +1700,43 @@ li:has(.editable:focus) > .todo-row > .row-actions,
   text-transform: none;
   letter-spacing: 0;
 }
+.ico {
+  width: 15px;
+  height: 15px;
+  vertical-align: -2px;
+}
+.tb-icon {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+.tb-icon:hover {
+  color: var(--text);
+}
+.tb-icon .m-svg {
+  width: 18px;
+  height: 18px;
+}
+.lock-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+.row-actions .ico {
+  width: 13px;
+  height: 13px;
+}
+/* Same width for every shelf type tag, so titles line up. */
+.shelf-type {
+  flex: none;
+  width: 80px;
+  padding: 1px 4px;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

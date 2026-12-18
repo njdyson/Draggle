@@ -16,6 +16,7 @@ import { decryptedView, isEncrypted } from '../crypto';
 import { EncryptDialog, EncryptedOverlay, removeEncryption, usePanelView } from './Encrypted';
 import { pickImage, uploadImage } from '../upload';
 import { safeUrl } from '../html';
+import { Icon } from './Icon';
 
 const SNAP = 8; // screen pixels
 const GAP = 10; // board pixels between snapped panels
@@ -485,7 +486,7 @@ function LockedOverlay({ onUnlock }: { onUnlock: () => void }) {
         }
       }}
     >
-      <div>🔒 Content locked</div>
+      <div className="lock-title"><Icon name="lock" className="ico" /> Content locked</div>
       <input type="password" placeholder="Your password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" />
       <button type="submit">Unlock</button>
       {err && <div className="error">{err}</div>}
