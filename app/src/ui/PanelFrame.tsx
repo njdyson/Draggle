@@ -23,7 +23,7 @@ import { aiTargetOf, useAi } from '../ai';
 const SNAP = 8; // screen pixels
 const GAP = 10; // board pixels between snapped panels
 const COLOURS = ['', '#3b4252', '#5e3a3a', '#3a5e45', '#3a4a5e', '#5e553a', '#4b3a5e', '#e8e3d3', '#ffffff'];
-const unlocked = new Set<string>(); // content-locked panels opened in this tab
+export const unlocked = new Set<string>(); // content-locked panels opened in this tab (phone view too)
 
 type Props = { panel: Panel; board: BoardData; edit: boolean; opacity: number };
 
@@ -475,7 +475,7 @@ function PanelMenu({
   );
 }
 
-function LockedOverlay({ onUnlock }: { onUnlock: () => void }) {
+export function LockedOverlay({ onUnlock }: { onUnlock: () => void }) {
   const [pw, setPw] = useState('');
   const [err, setErr] = useState('');
   return (

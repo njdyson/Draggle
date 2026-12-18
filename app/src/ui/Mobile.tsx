@@ -4,6 +4,7 @@ import type { BoardData, Panel, Todo } from '../types';
 import { getLayout, shelfEntryId, stripMeta } from '../board';
 import { dispatch, useApp } from '../store';
 import { toast } from './Notices';
+import { LockedOverlay, unlocked } from './PanelFrame';
 import { bodyFor, PANEL_TYPES, PANEL_TYPES_V2, panelTypesFor, listStyleOf } from '../panels/bodies';
 import { docText, isoDate } from '../format2';
 import { SyncBadge } from './Toolbar';
@@ -208,6 +209,7 @@ function MobilePanel({ panel, board, edit, onBack }: { panel: Panel; board: Boar
   const doneCount = todos ? todos.filter((t) => t.checked).length : 0;
   const aiOn = useAi((s) => !!s.status?.configured);
   const [pickShelf, setPickShelf] = useState(false);
+  const [, force] = useState(0);
   const shelves = board.order.filter((id) => board.panels[id].type === 'shelf' && id !== panel.id);
   const canShelve = edit && panel.type !== 'shelf' && panel.type !== 'area' && shelves.length > 0;
   return (
@@ -276,8 +278,13 @@ function MobilePanel({ panel, board, edit, onBack }: { panel: Panel; board: Boar
         <div className="m-panel-content" style={{ backgroundColor: panel.panelBg || undefined }}>
           {!view ? (
             <EncryptedOverlay panel={panel} state={pv.state} />
-          ) : panel.contentLocked ? (
-            <div className="locked"><Icon name="lock" className="ico" /> Content locked. Open it on the canvas view to unlock.</div>
+          ) : panel.contentLocked && !unlocked.has(panel.id) ? (
+            <LockedOverlay
+              onUnlock={() => {
+                unlocked.add(panel.id);
+                force((n) => n + 1);
+              }}
+            />
           ) : panel.type === 'shelf' ? (
             <ul className="shelf-list">
               {(panel.items || []).map((e, i) => (
