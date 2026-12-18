@@ -999,6 +999,12 @@ li:hover > div > .row-actions,
 .date-input {
   font-size: 12px;
   padding: 0 2px;
+  flex: none;
+  min-width: 120px;
+}
+/* While a row's date box is open, the floating row buttons step aside so they don't cover it. */
+li:has(.date-input) .row-actions {
+  display: none;
 }
 .menu-styles {
   display: grid;
