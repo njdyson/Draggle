@@ -12,7 +12,7 @@ import { isEncrypted } from '../crypto';
 import { EncryptedOverlay, usePanelView } from './Encrypted';
 import { Icon, type IconName } from './Icon';
 import { openAiGenerate } from './AiDialogs';
-import { aiKindOf, useAi } from '../ai';
+import { aiTargetOf, useAi } from '../ai';
 
 export { Icon };
 
@@ -211,7 +211,7 @@ function MobilePanel({ panel, board, edit, onBack }: { panel: Panel; board: Boar
           <Icon name="back" />
           <span>{board.title || 'Board'}</span>
         </button>
-        {aiOn && edit && view && !panel.contentLocked && aiKindOf(view) && (
+        {aiOn && edit && view && !panel.contentLocked && aiTargetOf(view) && (
           <button className="m-ai" onClick={() => openAiGenerate(panel.id)} aria-label="Write with AI">
             ✨ AI
           </button>

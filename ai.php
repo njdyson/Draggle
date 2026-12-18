@@ -5,7 +5,8 @@
 // POST ai.php?action=save_key      {provider, key}   tests the key, then stores it encrypted
 // POST ai.php?action=remove_key    {provider}
 // POST ai.php?action=save_settings {writing: "provider:model"}
-// POST ai.php?action=generate      {kind, prompt, brief?, context?, current?, title?}
+// POST ai.php?action=generate      {kind, prompt, brief?, context?, current?, before?, after?, selection?}
+// POST ai.php?action=image         {prompt, aspect?, brief?, source?: {mime, data}} -> {image: {mime, data}}
 //
 // Keys are encrypted with libsodium using DRAGGLE_AI_SECRET from config.php
 // (never in the repository) and are never sent back to the browser. The
@@ -22,7 +23,9 @@ const AI_MAX_CONTEXT_CHARS = 400000;   // about 100k tokens
 const AI_MAX_PROMPT_CHARS = 8000;
 const AI_MAX_OUTPUT_TOKENS = 8192;
 const AI_HOURLY_LIMIT = 120;           // requests per user per hour
-const AI_KINDS = ['list', 'note', 'qna'];
+const AI_KINDS = ['list', 'note', 'qna', 'continue', 'rewrite'];
+const AI_ASPECTS = ['1:1', '4:3', '3:4', '16:9', '9:16', '3:2', '2:3'];
+const AI_MAX_IMAGE_BYTES = 8388608;    // a source image sent for editing
 
 function aiBase($provider)
 {
@@ -150,16 +153,22 @@ function aiListModels($provider, $apiKey)
             return [null, aiProviderError($provider, $status, $json)];
         }
         $out = [];
+        $images = [];
         foreach (($json['models'] ?? []) as $m) {
             $id = preg_replace('#^models/#', '', (string) ($m['name'] ?? ''));
             $methods = $m['supportedGenerationMethods'] ?? [];
             if (!preg_match('/^gemini-/', $id) || !in_array('generateContent', $methods, true)) {
                 continue;
             }
+            $entry = ['id' => $id, 'label' => (string) ($m['displayName'] ?? $id)];
+            if (preg_match('/-image\b/i', $id) && !preg_match('/tts|audio|live/i', $id)) {
+                $images[] = $entry;
+                continue;
+            }
             if (preg_match('/image|tts|audio|live|embedding|robotics|computer-use|veo|imagen/i', $id)) {
                 continue;
             }
-            $out[] = ['id' => $id, 'label' => (string) ($m['displayName'] ?? $id)];
+            $out[] = $entry;
         }
     } else {
         [$status, $json, $err] = aiHttp('GET', aiBase('xai') . '/models', ['Authorization: Bearer ' . $apiKey]);
@@ -170,22 +179,29 @@ function aiListModels($provider, $apiKey)
             return [null, aiProviderError($provider, $status, $json)];
         }
         $out = [];
+        $images = [];
         foreach (($json['data'] ?? []) as $m) {
             $id = (string) ($m['id'] ?? '');
+            if (preg_match('/^grok-imagine-image|^grok-.*image/i', $id) && !preg_match('/video/i', $id)) {
+                $images[] = ['id' => $id, 'label' => $id];
+                continue;
+            }
             if (!preg_match('/^grok-/', $id) || preg_match('/image|imagine|video|vision|embed/i', $id)) {
                 continue;
             }
             $out[] = ['id' => $id, 'label' => $id];
         }
     }
-    usort($out, function ($a, $b) {
+    $newestFirst = function ($a, $b) {
         return strnatcasecmp($b['id'], $a['id']);
-    });
-    return [$out, ''];
+    };
+    usort($out, $newestFirst);
+    usort($images, $newestFirst);
+    return [['text' => $out, 'image' => $images], ''];
 }
 
 // A sensible default: the newest stable Flash for Google, a Grok 4 for xAI.
-function aiDefaultModel($provider, array $models)
+function aiDefaultModel($provider, array $models, $job = 'text')
 {
     $ids = array_column($models, 'id');
     $pick = function ($re) use ($ids) {
@@ -196,6 +212,11 @@ function aiDefaultModel($provider, array $models)
         }
         return null;
     };
+    if ($job === 'image') {
+        return $provider === 'google'
+            ? ($pick('/flash-image$/') ?: $pick('/flash-image/') ?: ($ids[0] ?? null))
+            : ($pick('/^grok-imagine-image$/') ?: ($ids[0] ?? null));
+    }
     if ($provider === 'google') {
         return $pick('/^gemini-[\d.]+-flash$/') ?: $pick('/flash(?!.*lite)/') ?: ($ids[0] ?? null);
     }
@@ -213,6 +234,39 @@ function aiLoadKeys(PDO $db, $userId)
     return $out;
 }
 
+// Model lists saved with a key: {text: [...], image: [...]}. Keys saved
+// before image support hold a plain list of text models.
+function aiModels(array $keyRow)
+{
+    $m = json_decode((string) ($keyRow['models'] ?? ''), true);
+    if (!is_array($m)) {
+        return ['text' => [], 'image' => [], 'old' => true];
+    }
+    if (isset($m['text']) || isset($m['image'])) {
+        return ['text' => $m['text'] ?? [], 'image' => $m['image'] ?? [], 'old' => false];
+    }
+    return ['text' => $m, 'image' => [], 'old' => true];
+}
+
+// Re-list the models for keys saved in the old format, so image models appear.
+function aiRefreshOldModels(PDO $db, $userId, array $keys, $secret)
+{
+    foreach ($keys as $p => $row) {
+        if (!aiModels($row)['old']) {
+            continue;
+        }
+        $apiKey = aiDecrypt($row['enc_key'], $secret);
+        if ($apiKey === null) {
+            continue;
+        }
+        [$models] = aiListModels($p, $apiKey);
+        if ($models) {
+            $db->prepare("UPDATE ai_keys SET models = :m WHERE user_id = :u AND provider = :p")
+                ->execute([':m' => json_encode($models), ':u' => $userId, ':p' => $p]);
+        }
+    }
+}
+
 function aiLoadSettings(PDO $db, $userId)
 {
     $stmt = $db->prepare("SELECT data FROM ai_settings WHERE user_id = :u");
@@ -227,10 +281,12 @@ function aiSaveSettings(PDO $db, $userId, array $data)
         ->execute([':u' => $userId, ':d' => json_encode($data)]);
 }
 
-// The chosen writing model, or the first provider's default when none is chosen yet.
-function aiWritingModel(array $keys, array $settings)
+// The chosen model for a job ('writing' or 'image'), or the first provider's
+// default when none is chosen yet.
+function aiChosenModel(array $keys, array $settings, $job = 'writing')
 {
-    $choice = (string) ($settings['writing'] ?? '');
+    $list = $job === 'image' ? 'image' : 'text';
+    $choice = (string) ($settings[$job] ?? '');
     if (strpos($choice, ':') !== false) {
         [$p, $m] = explode(':', $choice, 2);
         if (isset($keys[$p]) && $m !== '') {
@@ -239,8 +295,7 @@ function aiWritingModel(array $keys, array $settings)
     }
     foreach (AI_PROVIDERS as $p) {
         if (isset($keys[$p])) {
-            $models = json_decode((string) $keys[$p]['models'], true) ?: [];
-            $m = aiDefaultModel($p, $models);
+            $m = aiDefaultModel($p, aiModels($keys[$p])[$list], $list);
             if ($m) {
                 return [$p, $m];
             }
@@ -249,9 +304,18 @@ function aiWritingModel(array $keys, array $settings)
     return [null, null];
 }
 
-function aiStatus(PDO $db, $userId)
+function aiWritingModel(array $keys, array $settings)
+{
+    return aiChosenModel($keys, $settings, 'writing');
+}
+
+function aiStatus(PDO $db, $userId, $secret = null)
 {
     $keys = aiLoadKeys($db, $userId);
+    if ($secret) {
+        aiRefreshOldModels($db, $userId, $keys, $secret);
+        $keys = aiLoadKeys($db, $userId);
+    }
     $settings = aiLoadSettings($db, $userId);
     $providers = [];
     foreach (AI_PROVIDERS as $p) {
@@ -259,14 +323,17 @@ function aiStatus(PDO $db, $userId)
             'label' => AI_PROVIDER_LABELS[$p],
             'set' => isset($keys[$p]),
             'last4' => isset($keys[$p]) ? $keys[$p]['last4'] : null,
-            'models' => isset($keys[$p]) ? (json_decode((string) $keys[$p]['models'], true) ?: []) : [],
+            'models' => isset($keys[$p]) ? aiModels($keys[$p])['text'] : [],
+            'imageModels' => isset($keys[$p]) ? aiModels($keys[$p])['image'] : [],
         ];
     }
-    [$wp, $wm] = aiWritingModel($keys, $settings);
+    [$wp, $wm] = aiChosenModel($keys, $settings, 'writing');
+    [$ip, $im] = aiChosenModel($keys, $settings, 'image');
     return [
         'configured' => true,
         'providers' => $providers,
         'writing' => $wp ? "$wp:$wm" : null,
+        'image' => $ip ? "$ip:$im" : null,
     ];
 }
 
@@ -313,6 +380,14 @@ function aiSchema($kind)
             'additionalProperties' => false,
         ];
     }
+    if ($kind === 'continue' || $kind === 'rewrite') {
+        return [
+            'type' => 'object',
+            'properties' => ['html' => $str],
+            'required' => ['html'],
+            'additionalProperties' => false,
+        ];
+    }
     return [
         'type' => 'object',
         'properties' => ['title' => $str, 'html' => $str],
@@ -349,6 +424,18 @@ function aiSystemPrompt($kind)
         return $base . " You are writing a list. Each item's 'text' is one short line (plain text, no numbering or bullet characters). "
             . "Put any extra detail in 'description', or leave it empty. Aim for a useful number of items, usually 3 to 15, unless asked otherwise.";
     }
+    $tags = "Use only these tags: p, h2, h3, ul, ol, li, strong, em, a, br, blockquote. No other markup, no styles, no code fences.";
+    if ($kind === 'continue') {
+        return $base . " You are continuing a piece of writing from the cursor. <text_before_cursor> is what comes before it and <text_after_cursor> (if any) comes after. "
+            . "Write only the new text that goes at the cursor, matching the voice, tense, tone and formatting of the existing text, and leading naturally into what follows. "
+            . "Follow the request for what should happen next and how much to write; if it gives no length, write about two or three paragraphs. "
+            . "Do not repeat the existing text. Put the new text in 'html'. $tags If the cursor is mid-paragraph and the new text continues that sentence or paragraph, use a single <p>.";
+    }
+    if ($kind === 'rewrite') {
+        return $base . " You are rewriting a selected passage. <selected_text> is the passage; <text_before_selection> and <text_after_selection> show the surroundings for context only. "
+            . "Rewrite only the selected passage as the request asks, keeping its meaning, facts, voice and formatting unless asked otherwise, so it fits back in place. "
+            . "Put only the replacement in 'html'. $tags If the selection is part of one paragraph, return a single <p>.";
+    }
     if ($kind === 'qna') {
         return $base . " You are writing questions and answers. Each 'question' is one line; each 'answer' is plain text and may have line breaks.";
     }
@@ -379,6 +466,23 @@ function aiUserMessage(array $in)
     $current = trim((string) ($in['current'] ?? ''));
     if ($current !== '') {
         $parts[] = "<current_panel_content>\n$current\n</current_panel_content>";
+    }
+    $kind = (string) ($in['kind'] ?? '');
+    $before = (string) ($in['before'] ?? '');
+    $after = (string) ($in['after'] ?? '');
+    if ($kind === 'continue') {
+        $parts[] = "<text_before_cursor>\n$before\n</text_before_cursor>";
+        if (trim($after) !== '') {
+            $parts[] = "<text_after_cursor>\n$after\n</text_after_cursor>";
+        }
+    } elseif ($kind === 'rewrite') {
+        if (trim($before) !== '') {
+            $parts[] = "<text_before_selection>\n$before\n</text_before_selection>";
+        }
+        $parts[] = "<selected_text>\n" . (string) ($in['selection'] ?? '') . "\n</selected_text>";
+        if (trim($after) !== '') {
+            $parts[] = "<text_after_selection>\n$after\n</text_after_selection>";
+        }
     }
     $parts[] = "<request>\n" . trim((string) ($in['prompt'] ?? '')) . "\n</request>";
     return implode("\n\n", $parts);
@@ -474,7 +578,7 @@ function aiShape($kind, array $j)
         return is_string($v) || is_numeric($v) ? mb_substr(trim((string) $v), 0, $max) : '';
     };
     $title = $s($j['title'] ?? '', 120);
-    if ($kind === 'note') {
+    if ($kind === 'note' || $kind === 'continue' || $kind === 'rewrite') {
         $html = $s($j['html'] ?? '', 200000);
         return $html === '' ? null : ['title' => $title, 'html' => $html];
     }
@@ -501,6 +605,74 @@ function aiShape($kind, array $j)
     return $items ? ['title' => $title, 'items' => $items] : null;
 }
 
+// ---- Images ---------------------------------------------------------------
+
+// Returns [mime, base64 data, error, input tokens, output tokens].
+function aiImageCall($provider, $model, $apiKey, $prompt, $aspect, $source)
+{
+    if ($provider === 'google') {
+        $parts = [['text' => $prompt]];
+        if ($source) {
+            $parts[] = ['inlineData' => ['mimeType' => $source['mime'], 'data' => $source['data']]];
+        }
+        $body = [
+            'contents' => [['role' => 'user', 'parts' => $parts]],
+            'generationConfig' => [
+                'responseModalities' => ['TEXT', 'IMAGE'],
+                'imageConfig' => ['aspectRatio' => $aspect],
+            ],
+        ];
+        $url = aiBase('google') . '/models/' . rawurlencode($model) . ':generateContent';
+        [$status, $json, $err] = aiHttp('POST', $url, ['Content-Type: application/json', 'x-goog-api-key: ' . $apiKey], $body);
+        if ($err) {
+            return [null, null, $err, 0, 0];
+        }
+        if ($status !== 200) {
+            return [null, null, aiProviderError($provider, $status, $json), 0, 0];
+        }
+        $in = (int) ($json['usageMetadata']['promptTokenCount'] ?? 0);
+        $out = (int) ($json['usageMetadata']['candidatesTokenCount'] ?? 0);
+        $said = '';
+        foreach (($json['candidates'][0]['content']['parts'] ?? []) as $part) {
+            $inline = $part['inlineData'] ?? ($part['inline_data'] ?? null);
+            if (is_array($inline) && !empty($inline['data'])) {
+                return [(string) ($inline['mimeType'] ?? ($inline['mime_type'] ?? 'image/png')), (string) $inline['data'], '', $in, $out];
+            }
+            if (!empty($part['text']) && empty($part['thought'])) {
+                $said .= $part['text'];
+            }
+        }
+        $reason = (string) ($json['candidates'][0]['finishReason'] ?? ($json['promptFeedback']['blockReason'] ?? ''));
+        $msg = 'Gemini did not return an image' . ($reason ? " ($reason)" : '') . '.';
+        if ($said !== '') {
+            $msg .= ' It said: ' . mb_substr(trim($said), 0, 300);
+        }
+        return [null, null, $msg, $in, $out];
+    }
+
+    $body = ['model' => $model, 'prompt' => $prompt, 'n' => 1, 'response_format' => 'b64_json', 'aspect_ratio' => $aspect];
+    $path = '/images/generations';
+    if ($source) {
+        $body['image'] = ['url' => 'data:' . $source['mime'] . ';base64,' . $source['data']];
+        $path = '/images/edits';
+    }
+    [$status, $json, $err] = aiHttp('POST', aiBase('xai') . $path, ['Content-Type: application/json', 'Authorization: Bearer ' . $apiKey], $body);
+    if ($err) {
+        return [null, null, $err, 0, 0];
+    }
+    if ($status !== 200) {
+        return [null, null, aiProviderError($provider, $status, $json), 0, 0];
+    }
+    $item = $json['data'][0] ?? [];
+    $in = (int) ($json['usage']['input_tokens'] ?? 0);
+    $out = (int) ($json['usage']['output_tokens'] ?? 0);
+    if (!empty($item['b64_json'])) {
+        return [(string) ($item['mime_type'] ?? 'image/jpeg'), (string) $item['b64_json'], '', $in, $out];
+    }
+    $e = $json['error']['message'] ?? '';
+    return [null, null, 'Grok did not return an image.' . ($e ? " $e" : ''), $in, $out];
+}
+
 // ---- Request handling -----------------------------------------------------
 
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
@@ -518,7 +690,7 @@ aiEnsureSchema($db);
 $uid = $user['id'];
 
 if ($action === 'status') {
-    syncRespond(200, aiStatus($db, $uid));
+    syncRespond(200, aiStatus($db, $uid, $secret));
 }
 if ($method !== 'POST') {
     syncRespond(405, ['error' => 'Method not allowed']);
@@ -546,8 +718,8 @@ if ($action === 'save_key' || $action === 'remove_key') {
     if ($models === null) {
         syncRespond(400, ['error' => $err]);
     }
-    if (!$models) {
-        syncRespond(400, ['error' => 'The key works, but it has no text models Draggle can use.']);
+    if (!$models['text'] && !$models['image']) {
+        syncRespond(400, ['error' => 'The key works, but it has no models Draggle can use.']);
     }
     $db->prepare("INSERT INTO ai_keys (user_id, provider, enc_key, last4, models) VALUES (:u, :p, :k, :l, :m)
         ON DUPLICATE KEY UPDATE enc_key = VALUES(enc_key), last4 = VALUES(last4), models = VALUES(models)")
@@ -557,12 +729,14 @@ if ($action === 'save_key' || $action === 'remove_key') {
 
 if ($action === 'save_settings') {
     $settings = aiLoadSettings($db, $uid);
-    if (isset($in['writing'])) {
-        $w = (string) $in['writing'];
-        if ($w !== '' && !preg_match('/^(google|xai):[A-Za-z0-9._\-\/]{1,100}$/', $w)) {
-            syncRespond(400, ['error' => 'Unknown model']);
+    foreach (['writing', 'image'] as $job) {
+        if (isset($in[$job])) {
+            $w = (string) $in[$job];
+            if ($w !== '' && !preg_match('/^(google|xai):[A-Za-z0-9._\-\/]{1,100}$/', $w)) {
+                syncRespond(400, ['error' => 'Unknown model']);
+            }
+            $settings[$job] = $w;
         }
-        $settings['writing'] = $w;
     }
     aiSaveSettings($db, $uid, $settings);
     syncRespond(200, aiStatus($db, $uid));
@@ -574,8 +748,15 @@ if ($action === 'generate') {
         syncRespond(400, ['error' => 'Unknown panel kind']);
     }
     $prompt = trim((string) ($in['prompt'] ?? ''));
+    if ($prompt === '' && $kind === 'continue') {
+        $prompt = 'Continue the text naturally.';
+        $in['prompt'] = $prompt;
+    }
     if ($prompt === '') {
         syncRespond(400, ['error' => 'Write what you would like first.']);
+    }
+    if ($kind === 'rewrite' && trim((string) ($in['selection'] ?? '')) === '') {
+        syncRespond(400, ['error' => 'Select the text to rewrite first.']);
     }
     if (mb_strlen($prompt) > AI_MAX_PROMPT_CHARS) {
         syncRespond(400, ['error' => 'The request is too long.']);
@@ -619,6 +800,57 @@ if ($action === 'generate') {
         'model' => $model,
         'usage' => ['input' => $tokIn, 'output' => $tokOut],
     ]);
+}
+
+if ($action === 'image') {
+    $prompt = trim((string) ($in['prompt'] ?? ''));
+    if ($prompt === '') {
+        syncRespond(400, ['error' => 'Describe the image first.']);
+    }
+    if (mb_strlen($prompt) > AI_MAX_PROMPT_CHARS) {
+        syncRespond(400, ['error' => 'The description is too long.']);
+    }
+    $aspect = in_array($in['aspect'] ?? '', AI_ASPECTS, true) ? $in['aspect'] : '1:1';
+    $brief = trim((string) ($in['brief'] ?? ''));
+    if ($brief !== '') {
+        $prompt = "Background for this board (style, setting, rules):\n" . mb_substr($brief, 0, 20000) . "\n\nImage request:\n" . $prompt;
+    }
+    $source = null;
+    if (isset($in['source']) && is_array($in['source'])) {
+        $mime = (string) ($in['source']['mime'] ?? '');
+        $data = (string) ($in['source']['data'] ?? '');
+        $raw = base64_decode($data, true);
+        if (!in_array($mime, ['image/jpeg', 'image/png', 'image/webp'], true) || $raw === false || strlen($raw) > AI_MAX_IMAGE_BYTES) {
+            syncRespond(400, ['error' => 'The current image could not be sent for editing (JPEG, PNG or WebP up to 8 MB).']);
+        }
+        $source = ['mime' => $mime, 'data' => $data];
+    }
+    $stmt = $db->prepare("SELECT COUNT(*) FROM ai_usage WHERE user_id = :u AND created_at > NOW() - INTERVAL 1 HOUR");
+    $stmt->execute([':u' => $uid]);
+    if ((int) $stmt->fetchColumn() >= AI_HOURLY_LIMIT) {
+        syncRespond(429, ['error' => 'That is a lot of AI requests this hour. Please wait a little.']);
+    }
+    $keys = aiLoadKeys($db, $uid);
+    [$provider, $model] = aiChosenModel($keys, aiLoadSettings($db, $uid), 'image');
+    if (!$provider) {
+        syncRespond(400, ['error' => $keys ? 'None of your keys can make images. Choose an image model in AI settings.' : 'Add an API key in AI settings first.', 'needsKey' => true]);
+    }
+    $apiKey = aiDecrypt($keys[$provider]['enc_key'], $secret);
+    if ($apiKey === null) {
+        syncRespond(500, ['error' => 'The saved key could not be read. Please add it again in AI settings.', 'needsKey' => true]);
+    }
+    $t = microtime(true);
+    [$mime, $data, $err, $tokIn, $tokOut] = aiImageCall($provider, $model, $apiKey, $prompt, $aspect, $source);
+    $ok = $data !== null && in_array($mime, ['image/jpeg', 'image/png', 'image/webp'], true);
+    if ($data !== null && !$ok) {
+        $err = 'The AI returned an image type Draggle does not support.';
+    }
+    $db->prepare("INSERT INTO ai_usage (user_id, provider, model, kind, input_tokens, output_tokens, ms, ok) VALUES (:u, :p, :m, 'image', :i, :o, :ms, :ok)")
+        ->execute([':u' => $uid, ':p' => $provider, ':m' => mb_substr($model, 0, 100), ':i' => $tokIn, ':o' => $tokOut, ':ms' => (int) ((microtime(true) - $t) * 1000), ':ok' => $ok ? 1 : 0]);
+    if (!$ok) {
+        syncRespond(502, ['error' => $err]);
+    }
+    syncRespond(200, ['image' => ['mime' => $mime, 'data' => $data], 'provider' => $provider, 'model' => $model]);
 }
 
 syncRespond(400, ['error' => 'Unknown action']);
