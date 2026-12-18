@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import type { BoardData, Layout, Panel } from '../types';
 import { clampLayout, getLayout, maxZ, shelfEntryId, stripMeta, withFreshIds } from '../board';
 import { BODIES } from '../panels/bodies';
@@ -22,7 +23,7 @@ function snapAxis(value: number, size: number, edges: number[], threshold: numbe
   let best = value;
   let bestDist = threshold;
   for (const e of edges) {
-    for (const cand of [e, e + GAP, e - size, e - size - GAP]) {
+    for (const cand of size ? [e, e + GAP, e - size, e - size - GAP] : [e, e - GAP]) {
       const d = Math.abs(cand - value);
       if (d < bestDist) {
         bestDist = d;
@@ -33,11 +34,19 @@ function snapAxis(value: number, size: number, edges: number[], threshold: numbe
   return best;
 }
 
+function overlap(a: Layout, b: Layout): boolean {
+  return a.left < b.left + b.width && b.left < a.left + a.width && a.top < b.top + b.height && b.top < a.top + a.height;
+}
+
+// Snaps to the edges of nearby panels, so panels placed side by side line
+// up. Panels the dragged one overlaps are ignored: overlapping is allowed
+// and never makes the panel jump.
 export function snapLayout(l: Layout, others: Layout[], zoom: number, mode: 'move' | 'resize'): Layout {
   const t = SNAP / zoom;
   const xs: number[] = [];
   const ys: number[] = [];
   for (const o of others) {
+    if (overlap(l, o)) continue;
     xs.push(o.left, o.left + o.width);
     ys.push(o.top, o.top + o.height);
   }
@@ -63,6 +72,7 @@ export function PanelFrame({ panel, board, edit, opacity }: Props) {
   const setDrag = useView((s) => s.setDrag);
   const [temp, setTemp] = useState<Layout | null>(null);
   const [menu, setMenu] = useState(false);
+  const [focused, setFocused] = useState(false);
   const [, force] = useState(0);
   const shown = temp || layout;
   const isShelf = panel.type === 'shelf';
@@ -170,8 +180,8 @@ export function PanelFrame({ panel, board, edit, opacity }: Props) {
         if (e.button === 0 && !(e.target as HTMLElement).closest('.panel-menu')) bringToFront();
       }}
     >
-      <div className="panel-head" onPointerDown={(e) => startGesture(e, 'move')}>
-        <span className="grip" aria-hidden>
+      <div className="panel-head">
+        <span className="grip" title={edit ? 'Drag to move' : undefined} onPointerDown={(e) => startGesture(e, 'move')} aria-hidden>
           ⋮⋮
         </span>
         <input
@@ -187,6 +197,11 @@ export function PanelFrame({ panel, board, edit, opacity }: Props) {
             if (v !== (panel.title || '')) update({ title: v });
           }}
         />
+        {!isShelf && (
+          <button className="panel-expand-button" aria-label="Open full screen" title="Open full screen" onClick={() => setFocused(true)}>
+            ⤢
+          </button>
+        )}
         <button className="panel-menu-button" aria-label="Panel menu" onPointerDown={(e) => e.stopPropagation()} onClick={() => setMenu(!menu)}>
           ⋯
         </button>
@@ -209,7 +224,67 @@ export function PanelFrame({ panel, board, edit, opacity }: Props) {
         )}
       </div>
       {edit && <div className="resize-handle" onPointerDown={(e) => startGesture(e, 'resize')} aria-hidden />}
+      {focused && Body && !locked && (
+        <FocusView panel={panel} edit={edit} update={update} close={() => setFocused(false)}>
+          <Body panel={panel} edit={edit} update={update} />
+        </FocusView>
+      )}
     </div>
+  );
+}
+
+// One panel, large and centred over the board, for focused editing.
+function FocusView({ panel, edit, update, close, children }: { panel: Panel; edit: boolean; update: (f: Partial<Panel>) => void; close: () => void; children: ReactNode }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        (document.activeElement as HTMLElement | null)?.blur?.();
+        close();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [close]);
+  return createPortal(
+    <div
+      className="focus-backdrop"
+      onPointerDown={(e) => {
+        if (e.target === e.currentTarget) {
+          (document.activeElement as HTMLElement | null)?.blur?.();
+          close();
+        }
+      }}
+    >
+      <div className={`focus-panel panel-${panel.type}`} role="dialog" aria-label={panel.title || 'Panel'} style={{ backgroundColor: panel.panelBg || undefined }}>
+        <div className="focus-head">
+          <input
+            className="panel-title"
+            defaultValue={panel.title || ''}
+            key={panel.title || ''}
+            readOnly={!edit}
+            aria-label="Panel title"
+            onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+            onBlur={(e) => {
+              const v = e.currentTarget.value;
+              if (v !== (panel.title || '')) update({ title: v });
+            }}
+          />
+          <button
+            className="panel-expand-button"
+            aria-label="Back to the board"
+            title="Back to the board (Esc)"
+            onClick={() => {
+              (document.activeElement as HTMLElement | null)?.blur?.();
+              close();
+            }}
+          >
+            ⤡
+          </button>
+        </div>
+        <div className="focus-body">{children}</div>
+      </div>
+    </div>,
+    document.body,
   );
 }
 

@@ -422,6 +422,55 @@ await test('search finds panels on this board and other boards', async (newPage)
   await page.getByText('Needle on first board').waitFor();
 });
 
+await test('panels move only by the grip, and can overlap without jumping', async (newPage) => {
+  const page = await newPage();
+  await register(page);
+  const a = await addPanel(page, 'Note');
+  const b = await addPanel(page, 'Note');
+  await saved(page);
+  const before = await boardJson(page);
+  const id = before.items[1].id;
+  const start = before.items[1].layoutDesktop;
+  // Dragging the title does not move the panel.
+  const title = b.locator('.panel-title');
+  let box = await title.boundingBox();
+  await page.mouse.move(box.x + 40, box.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 240, box.y + 108, { steps: 6 });
+  await page.mouse.up();
+  await page.keyboard.press('Escape');
+  // Drag by the grip so it overlaps the first panel by an awkward amount.
+  box = await b.locator('.grip').boundingBox();
+  await page.mouse.move(box.x + 4, box.y + 4);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 4 - 23, box.y + 4 - 17, { steps: 8 });
+  await page.mouse.up();
+  await saved(page);
+  const after = (await boardJson(page)).items.find((p) => p.id === id).layoutDesktop;
+  const zoom = Number((await page.getByTestId('zoom-level').innerText()).replace('%', '')) / 100;
+  assert.ok(Math.abs(after.left - (start.left - 23 / zoom)) <= 1 && Math.abs(after.top - (start.top - 17 / zoom)) <= 1, `no snap: ${JSON.stringify({ start, after })}`);
+  void a;
+});
+
+await test('a note opens full screen and edits there are saved', async (newPage) => {
+  const page = await newPage();
+  await register(page);
+  const note = await addPanel(page, 'Note');
+  await note.hover();
+  await note.getByLabel('Open full screen').click();
+  const focus = page.locator('.focus-panel');
+  await focus.waitFor();
+  await focus.locator('.note-text').click();
+  await page.keyboard.type('Written full screen');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('.focus-panel').count(), 0);
+  await saved(page);
+  await note.getByText('Written full screen').waitFor();
+  await page.reload();
+  await saved(page);
+  await page.getByText('Written full screen').waitFor();
+});
+
 await browser.close();
 const failed = results.filter(([, ok]) => !ok).length;
 console.log(`\n${results.length} tests, ${failed} failed`);
