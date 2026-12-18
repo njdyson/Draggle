@@ -1730,3 +1730,13 @@ li:has(.editable:focus) > .todo-row > .row-actions,
   width: 13px;
   height: 13px;
 }
+/* Same width for every shelf type tag, so titles line up. */
+.shelf-type {
+  flex: none;
+  width: 80px;
+  padding: 1px 4px;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
