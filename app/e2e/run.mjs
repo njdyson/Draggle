@@ -475,6 +475,22 @@ await test('a note opens full screen and edits there are saved', async (newPage)
   await page.getByText('Written full screen').waitFor();
 });
 
+await test('a date box opened from a row is not covered by the row buttons', async (newPage) => {
+  const page = await newPage();
+  await register(page);
+  const list = await addPanel(page, 'List');
+  await addTodo(list, 'Dated item');
+  const row = list.locator('li.todo').first();
+  await row.hover();
+  await row.getByTitle('Add a date').click();
+  const input = row.locator('.date-input');
+  await input.waitFor();
+  const box = await input.boundingBox();
+  assert.ok(box.width >= 110, `date box is ${box.width}px wide`);
+  const hit = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.className, { x: box.x + box.width - 8, y: box.y + box.height / 2 });
+  assert.match(String(hit), /date-input/);
+});
+
 async function api(page, method, url, body) {
   return page.evaluate(
     async ({ method, url, body }) => {
