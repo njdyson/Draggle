@@ -9,7 +9,7 @@ import type { BoardData, BoardSettings } from '../types';
 import type { SyncStatus } from '../sync/engine';
 import { ArchiveDialog, SearchDialog, ShareDialog, TemplatesDialog, exportBoard, useImportBoard } from './Dialogs';
 import { toast } from './Notices';
-import { Icon } from './Mobile';
+import { Icon } from './Icon';
 
 const STATUS: Record<SyncStatus, string> = {
   loading: 'Loading…',
@@ -128,7 +128,6 @@ export function Toolbar({ board, mobile }: { board: BoardData; mobile: boolean }
             >
               + New board
             </button>
-            {!mobile && <button onClick={() => setOpen('search')}>Search (Ctrl+K)</button>}
           </div>
         )}
         {access.edit && !mobile && (
@@ -158,6 +157,11 @@ export function Toolbar({ board, mobile }: { board: BoardData; mobile: boolean }
         )}
       </div>
       <div className="tb-right">
+        {!mobile && (
+          <button className="tb-icon" onClick={() => setOpen('search')} title="Search (Ctrl+K)" aria-label="Search" data-testid="open-search">
+            <Icon name="search" />
+          </button>
+        )}
         {!mobile && (
           <span className="zoom">
             <button onClick={() => setZoomCentered(zoom / 1.2)} aria-label="Zoom out">

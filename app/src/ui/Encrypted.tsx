@@ -3,6 +3,7 @@ import type { BoardData, Panel } from '../types';
 import { dispatch } from '../store';
 import { decryptedView, decryptPanelFields, encryptedUpdate, encryptPanelFields, ensureDecrypted, isEncrypted, unlockWith, useCrypt } from '../crypto';
 import { toast } from './Notices';
+import { Icon } from './Icon';
 
 export type PanelView = {
   view: Panel | null; // null while locked or decrypting
@@ -57,7 +58,7 @@ export function EncryptedOverlay({ panel, state }: { panel: Panel; state: PanelV
         if (!ok) setErr('Wrong passphrase');
       }}
     >
-      <div>🔐 Encrypted</div>
+      <div className="lock-title"><Icon name="lock" className="ico" /> Encrypted</div>
       {state === 'failed' && <div className="error">This panel was encrypted with a different passphrase.</div>}
       <input type="password" placeholder="Passphrase" value={pw} onChange={(e) => (setPw(e.target.value), setErr(''))} autoComplete="off" aria-label="Passphrase" />
       <button type="submit" disabled={busy}>

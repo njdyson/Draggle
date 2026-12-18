@@ -1,9 +1,10 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
 import type { JSONContent } from '@tiptap/core';
 import { NOTE_EXTENSIONS } from '../format2';
 import { safeUrl } from '../html';
 import type { BodyProps } from './bodies';
+import { Icon } from '../ui/Icon';
 
 // A format 2 note: an editor document saved as JSON. Like Editable, it
 // takes new content from the board only while it is not focused, commits
@@ -82,7 +83,7 @@ export default function NoteDocBody({ panel, edit, update }: BodyProps) {
 
   if (!editor) return null;
   const chain = () => editor.chain().focus();
-  const tool = (label: string, title: string, active: boolean | undefined, run: () => void) => (
+  const tool = (label: ReactNode, title: string, active: boolean | undefined, run: () => void) => (
     <button title={title} className={active ? 'active' : ''} onClick={run}>
       {label}
     </button>
@@ -97,7 +98,7 @@ export default function NoteDocBody({ panel, edit, update }: BodyProps) {
           {tool('•', 'Bulleted list', state?.bullets, () => chain().toggleBulletList().run())}
           {tool('1.', 'Numbered list', state?.numbers, () => chain().toggleOrderedList().run())}
           {tool('H', 'Heading', state?.heading, () => chain().toggleHeading({ level: 3 }).run())}
-          {tool('🔗', 'Link', state?.link, () => {
+          {tool(<Icon name="links" className="ico" />, 'Link', state?.link, () => {
             if (editor.isActive('link')) {
               chain().unsetLink().run();
               return;
