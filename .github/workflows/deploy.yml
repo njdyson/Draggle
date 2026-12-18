@@ -46,6 +46,9 @@ jobs:
           chmod 600 ~/.ssh/deploy_key
           ssh-keygen -y -f ~/.ssh/deploy_key > /dev/null || { echo "DEPLOY_SSH_KEY secret is not a valid private key"; exit 1; }
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf 'Host %s\n  BatchMode yes\n' "$SSH_HOST" > ~/.ssh/config
+          ssh -i ~/.ssh/deploy_key -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" true \
+            || { echo "Could not log in to the server with DEPLOY_SSH_KEY"; exit 1; }
 
       - name: Check config.php exists on the server
         run: |
