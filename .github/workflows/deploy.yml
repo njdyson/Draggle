@@ -1,15 +1,12 @@
 name: Deploy
 
-# Uploads the repo to the Fasthosts web space over SSH (rsync).
-# Production is manual only. Dry run is on by default and only lists changes.
+# Uploads the repo to draggle.app (Fasthosts web space) over SSH with rsync.
+# Run by hand from the Actions tab (dry run is on by default and only lists
+# changes). Pushes to main deploy automatically once the repository variable
+# AUTO_DEPLOY is set to true.
 on:
   workflow_dispatch:
     inputs:
-      target:
-        description: Where to deploy
-        type: choice
-        options: [production, staging]
-        default: staging
       dry_run:
         description: Only list what would change
         type: boolean
@@ -18,7 +15,7 @@ on:
     branches: [main]
 
 concurrency:
-  group: deploy-${{ github.event.inputs.target || 'staging' }}
+  group: deploy-production
   cancel-in-progress: false
 
 env:
@@ -29,23 +26,16 @@ env:
 
 jobs:
   deploy:
-    # Pushes to main deploy to staging only once the STAGING_PATH variable exists.
-    if: github.event_name == 'workflow_dispatch' || vars.STAGING_PATH != ''
+    if: github.event_name == 'workflow_dispatch' || vars.AUTO_DEPLOY == 'true'
     runs-on: ubuntu-latest
-    environment: ${{ github.event.inputs.target || 'staging' }}
+    environment: production
     steps:
       - uses: actions/checkout@v4
 
-      - name: Pick target folder
+      - name: Pick options
         id: target
         run: |
-          TARGET="${{ github.event.inputs.target || 'staging' }}"
-          if [ "$TARGET" = "production" ]; then
-            echo "path=htdocs/" >> "$GITHUB_OUTPUT"
-          else
-            if [ -z "${{ vars.STAGING_PATH }}" ]; then echo "STAGING_PATH variable is not set"; exit 1; fi
-            echo "path=${{ vars.STAGING_PATH }}" >> "$GITHUB_OUTPUT"
-          fi
+          echo "path=htdocs/" >> "$GITHUB_OUTPUT"
           if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then echo "dry=--dry-run" >> "$GITHUB_OUTPUT"; fi
 
       - name: Set up SSH key
