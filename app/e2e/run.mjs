@@ -624,6 +624,24 @@ await test('an old-style panel restored from the archive is converted', async (n
   assert.equal(p.style, 'checklist');
 });
 
+await test('on a phone, tapping outside a toolbar menu closes it without opening what is underneath', async (newPage) => {
+  const page = await newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await register(page);
+  await page.getByRole('button', { name: 'New panel' }).click();
+  await page.getByRole('button', { name: 'Note', exact: true }).click();
+  await page.getByRole('button', { name: 'Back' }).click();
+  const item = page.locator('.mobile-item').first();
+  await item.waitFor();
+  await page.getByTestId('main-menu').tap();
+  await page.getByRole('button', { name: 'Sign out' }).waitFor();
+  const box = await item.boundingBox();
+  await page.touchscreen.tap(box.x + 20, box.y + box.height - 10);
+  await page.getByRole('button', { name: 'Sign out' }).waitFor({ state: 'detached' });
+  assert.equal(await page.getByRole('button', { name: 'Back' }).count(), 0, 'the tap that closed the menu also opened a panel');
+  // Nothing on the phone layout is wider than the screen (that makes iOS zoom out).
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+});
+
 await test('an encrypted panel is stored as ciphertext and needs the passphrase after a reload', async (newPage) => {
   const page = await newPage();
   const email = await register(page);

@@ -1,17 +1,39 @@
-/* Installed app on iPhone (home screen, standalone). The status bar is
-   translucent, so keep content clear of the notch and the home indicator,
-   and paint a dark strip behind the status bar so its white text stays
-   readable in both themes. Browsers ignore all of this (insets are 0). */
+/* Phones and the installed home screen app.
+ *
+ * iOS 26 blurs whatever sits under the status bar unless WebKit finds a
+ * full-width, opaque, fixed or sticky bar at the top of the page. So on
+ * phones the toolbar is solid (no frosted glass) and sticky, a solid strip
+ * fills the safe area above it, and the status bar style is "default"
+ * (black-translucent always gets the blur). See
+ * https://github.com/rexdotsh/ios-pwa-top-blur for WebKit's rules.
+ *
+ * The viewport has maximum-scale=1 so iOS stops zooming in whenever a text
+ * box gets focus (pinch zoom still works on iOS). */
+body {
+  --bar-solid: #16181d;
+  -webkit-text-size-adjust: 100%;
+}
+body[data-theme='light'] {
+  --bar-solid: #fafaf8;
+}
 #root {
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
-@media (display-mode: standalone) {
-  body::before {
-    content: '';
-    position: fixed;
-    inset: 0 0 auto 0;
-    height: env(safe-area-inset-top);
-    background: #14161b;
-    z-index: 1000;
-  }
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: env(safe-area-inset-top);
+  background: var(--bar-solid);
+  z-index: 1000;
+  pointer-events: none;
+}
+.app.narrow {
+  overflow-x: hidden;
+}
+.app.narrow .toolbar {
+  position: sticky;
+  top: 0;
+  background: var(--bar-solid);
+  backdrop-filter: none;
 }

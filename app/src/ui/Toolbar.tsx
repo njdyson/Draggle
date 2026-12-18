@@ -9,6 +9,7 @@ import type { BoardData, BoardSettings } from '../types';
 import type { SyncStatus } from '../sync/engine';
 import { ArchiveDialog, SearchDialog, ShareDialog, TemplatesDialog, exportBoard, useImportBoard } from './Dialogs';
 import { toast } from './Notices';
+import { Icon } from './Mobile';
 
 const STATUS: Record<SyncStatus, string> = {
   loading: 'Loading…',
@@ -56,6 +57,32 @@ export function Toolbar({ board, mobile }: { board: BoardData; mobile: boolean }
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  // Close a toolbar menu when tapping or clicking anywhere outside it
+  // (mouse users also get onMouseLeave). On touch screens the tap that
+  // closes the menu is swallowed, so it doesn't also open whatever was
+  // underneath.
+  useEffect(() => {
+    if (open !== 'boards' && open !== 'add' && open !== 'user') return;
+    const swallow = (e: Event) => {
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as Element | null;
+      if (t?.closest?.('.tb-menu, [data-menu-toggle]')) return;
+      setOpen(null);
+      if (e.pointerType !== 'mouse') {
+        window.addEventListener('click', swallow, { capture: true, once: true });
+        setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 600);
+      }
+    };
+    document.addEventListener('pointerdown', onDown, true);
+    return () => document.removeEventListener('pointerdown', onDown, true);
+  }, [open]);
+
+  // On phones the toolbar menus are sheets that slide up from the bottom.
+  const menuClass = mobile ? 'menu tb-menu m-menu-sheet' : 'menu tb-menu';
+
   const setZoomCentered = (z: number) => {
     const v = useView.getState();
     const vw = window.innerWidth;
@@ -67,13 +94,22 @@ export function Toolbar({ board, mobile }: { board: BoardData; mobile: boolean }
   };
 
   return (
-    <header className="toolbar">
+    <header className={`toolbar ${mobile ? 'm-toolbar' : ''}`}>
       <div className="tb-left">
-        <button className="tb-board" onClick={() => setOpen(open === 'boards' ? null : 'boards')} data-testid="board-picker">
-          {board.title || 'Untitled board'} <span className="tb-caret">▾</span>
+        <button className="tb-board" data-menu-toggle onClick={() => setOpen(open === 'boards' ? null : 'boards')} data-testid="board-picker">
+          {mobile ? (
+            <>
+              <span className="m-title-text">{board.title || 'Untitled board'}</span>
+              <Icon name="down" />
+            </>
+          ) : (
+            <>
+              {board.title || 'Untitled board'} <span className="tb-caret">▾</span>
+            </>
+          )}
         </button>
         {open === 'boards' && (
-          <div className="menu tb-menu" onMouseLeave={() => setOpen(null)}>
+          <div className={menuClass} onMouseLeave={() => setOpen(null)}>
             {boards.map((b) => (
               <button key={b.id} className={b.id === boardId ? 'current' : ''} onClick={() => (setOpen(null), void openBoard(b.id))}>
                 {b.title || 'Untitled'} {Number(b.is_shared) === 1 && Number(b.is_owner) !== 1 ? '(shared)' : ''}
@@ -92,16 +128,16 @@ export function Toolbar({ board, mobile }: { board: BoardData; mobile: boolean }
             >
               + New board
             </button>
-            <button onClick={() => setOpen('search')}>Search (Ctrl+K)</button>
+            {!mobile && <button onClick={() => setOpen('search')}>Search (Ctrl+K)</button>}
           </div>
         )}
         {access.edit && !mobile && (
           <span className="tb-add">
-            <button onClick={() => setOpen(open === 'add' ? null : 'add')} title="New panel">
+            <button data-menu-toggle onClick={() => setOpen(open === 'add' ? null : 'add')} title="New panel">
               + Panel
             </button>
             {open === 'add' && (
-              <div className="menu tb-menu" onMouseLeave={() => setOpen(null)}>
+              <div className={menuClass} onMouseLeave={() => setOpen(null)}>
                 {panelTypesFor(board).map((t) => (
                   <button
                     key={t.type}
@@ -139,11 +175,11 @@ export function Toolbar({ board, mobile }: { board: BoardData; mobile: boolean }
           </span>
         )}
         <SyncBadge />
-        <button className="tb-user" onClick={() => setOpen(open === 'user' ? null : 'user')} aria-label="Menu" data-testid="main-menu">
-          ☰
+        <button className="tb-user" data-menu-toggle onClick={() => setOpen(open === 'user' ? null : 'user')} aria-label="Menu" data-testid="main-menu">
+          {mobile ? <Icon name="more" className="m-more-icon" /> : '☰'}
         </button>
         {open === 'user' && (
-          <div className="menu tb-menu right" onMouseLeave={() => setOpen(null)}>
+          <div className={`${menuClass} right`} onMouseLeave={() => setOpen(null)}>
             <div className="menu-label">This board</div>
             {access.edit && (
               <button
@@ -209,6 +245,7 @@ export function Toolbar({ board, mobile }: { board: BoardData; mobile: boolean }
           </div>
         )}
       </div>
+      {mobile && (open === 'boards' || open === 'user') && <div className="m-sheet-backdrop" />}
       {open === 'search' && <SearchDialog board={board} close={() => setOpen(null)} />}
       {open === 'archive' && <ArchiveDialog board={board} close={() => setOpen(null)} />}
       {open === 'share' && boardId && <ShareDialog boardId={boardId} close={() => setOpen(null)} />}

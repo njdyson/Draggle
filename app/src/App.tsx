@@ -3,7 +3,7 @@ import { checkAuth, initialBoardId, openBoard, refreshBoards, startCatchUpLoop, 
 import { useView } from './view';
 import { Login } from './ui/Login';
 import { Canvas, fitToWindow } from './ui/Canvas';
-import { MobileList } from './ui/Mobile';
+import { MobileList, useMobile } from './ui/Mobile';
 import { Toolbar } from './ui/Toolbar';
 import { Notices } from './ui/Notices';
 import { api } from './api';
@@ -24,6 +24,7 @@ function useNarrow() {
 export function App() {
   const { me, authChecked, board } = useApp();
   const narrow = useNarrow();
+  const mobileOpenId = useMobile((s) => s.openId);
   const [noBoards, setNoBoards] = useState(false);
 
   useEffect(() => {
@@ -80,7 +81,7 @@ export function App() {
   const edit = board.access.edit;
   return (
     <div className={`app ${narrow ? 'narrow' : ''}`}>
-      <Toolbar board={local} mobile={narrow} />
+      {!(narrow && mobileOpenId && local.panels[mobileOpenId]) && <Toolbar board={local} mobile={narrow} />}
       {narrow ? <MobileList board={local} edit={edit} /> : <Canvas board={local} edit={edit} />}
       <Notices />
     </div>
