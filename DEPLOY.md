@@ -19,3 +19,19 @@ GitHub is the source of truth. Do not upload files by FTP; changes made on the s
 ## Rolling back
 
 Re-run the Deploy workflow on an earlier commit (Actions > Deploy > Run workflow > choose the branch or tag), or revert the commit on `main` and deploy again.
+
+## The new app (`/next/`)
+
+- Source is in `app/` (React, TypeScript, Vite). The deploy workflow builds it and uploads `app/dist/` to `htdocs/next/`; `app/` itself is never uploaded.
+- It uses the same logins (the `authToken` in the browser) and the same boards. It saves through `sync.php`, which applies small operations under a row lock with revisions. The old app still saves whole boards through `board.php`; each such save bumps the board revision so the new app reloads the board instead of merging.
+- Avoid editing the same board in both apps at the same moment until the switch-over: an old-app save overwrites the whole board.
+
+## Tests
+
+The Tests workflow runs on every pull request:
+
+- `tests/sync_test.php`: the sync endpoint against a scratch MySQL database.
+- `app`: type check, unit tests (`npm test`) and a build.
+- `app/e2e/run.mjs`: the built app in Chromium against PHP and the scratch database (two devices, offline, board switching, shelves, old-app saves, zoom and public boards).
+
+Locally: start MariaDB or MySQL with a database whose name contains `test`, serve the PHP files with `php -S 127.0.0.1:8099` (with `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASS` set), and run `php tests/sync_test.php`. For the app, `cd app && npm run dev` proxies the API to port 8099.

@@ -12,3 +12,4 @@ docs/
 tests/
 DEPLOY.md
 *.md
+app/

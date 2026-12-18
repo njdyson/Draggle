@@ -172,7 +172,9 @@ function syncHandlePost(PDO $db, $boardId)
         $data = syncDecode($row);
         $rev = (int) $row['rev'];
         $newRev = $rev + 1;
+        $clientId = isset($body['clientId']) && syncValidId($body['clientId'], 64) ? $body['clientId'] : '';
         $ctx = [
+            'clientId' => $clientId,
             'db' => $db,
             'boardId' => $boardId,
             'user' => $user,
@@ -334,7 +336,7 @@ function syncApplyOp(array &$data, array $op, array &$ctx)
             if (syncPanelSize($panel) > SYNC_MAX_PANEL_BYTES) {
                 return syncReject('too_large');
             }
-            syncStamp($panel, $rev, 'all', array_keys(syncContentFields($panel)));
+            syncStamp($panel, $rev, 'all', array_keys(syncContentFields($panel)), $ctx['clientId']);
             $data['items'][] = $panel;
             syncMarkChanged($ctx, $panel['id']);
             return ['status' => 'applied'];
@@ -352,11 +354,13 @@ function syncApplyOp(array &$data, array $op, array &$ctx)
             $panel = $data['items'][$idx];
             $baseRev = (int) ($op['baseRev'] ?? 0);
             $frev = is_array($panel['_frev'] ?? null) ? $panel['_frev'] : [];
+            $fby = is_array($panel['_fby'] ?? null) ? $panel['_fby'] : [];
             $fallback = (int) ($panel['_crev'] ?? 0);
             $conflict = false;
             foreach ($fields as $k => $v) {
                 $fieldRev = isset($frev[$k]) ? (int) $frev[$k] : $fallback;
-                if ($fieldRev > $baseRev && array_key_exists($k, $panel) && json_encode($panel[$k]) !== json_encode($v)) {
+                $sameWriter = $ctx['clientId'] !== '' && ($fby[$k] ?? null) === $ctx['clientId'];
+                if ($fieldRev > $baseRev && !$sameWriter && array_key_exists($k, $panel) && json_encode($panel[$k]) !== json_encode($v)) {
                     $conflict = true;
                     break;
                 }
@@ -370,7 +374,7 @@ function syncApplyOp(array &$data, array $op, array &$ctx)
                 $layout['left'] = (int) ($layout['left'] ?? 0) + 30;
                 $layout['top'] = (int) ($layout['top'] ?? 0) + 30;
                 syncApplyLayout($copy, $layout);
-                syncStamp($copy, $rev, 'all', array_keys(syncContentFields($copy)));
+                syncStamp($copy, $rev, 'all', array_keys(syncContentFields($copy)), $ctx['clientId']);
                 $data['items'][] = $copy;
                 syncMarkChanged($ctx, $copy['id']);
                 $result = ['status' => 'conflict', 'copyId' => $copy['id']];
@@ -381,7 +385,7 @@ function syncApplyOp(array &$data, array $op, array &$ctx)
             if (syncPanelSize($panel) > SYNC_MAX_PANEL_BYTES) {
                 return syncReject('too_large');
             }
-            syncStamp($panel, $rev, 'content', array_keys($fields));
+            syncStamp($panel, $rev, 'content', array_keys($fields), $ctx['clientId']);
             $data['items'][$idx] = $panel;
             syncMarkChanged($ctx, $panelId);
             return $result;
@@ -480,7 +484,7 @@ function syncApplyOp(array &$data, array $op, array &$ctx)
             $entries = is_array($shelf['items'] ?? null) ? $shelf['items'] : [];
             $entries[] = $entry;
             $shelf['items'] = $entries;
-            syncStamp($shelf, $rev, 'content', ['items']);
+            syncStamp($shelf, $rev, 'content', ['items'], $ctx['clientId']);
             $data['items'][$sIdx] = $shelf;
             array_splice($data['items'], $pIdx, 1);
             syncMarkDeleted($ctx, $panelId);
@@ -511,11 +515,11 @@ function syncApplyOp(array &$data, array $op, array &$ctx)
             }
             array_splice($entries, $entryIndex, 1);
             $shelf['items'] = $entries;
-            syncStamp($shelf, $rev, 'content', ['items']);
+            syncStamp($shelf, $rev, 'content', ['items'], $ctx['clientId']);
             $data['items'][$sIdx] = $shelf;
             $panel = syncCleanPanel($panel);
             syncApplyLayout($panel, is_array($op['layout'] ?? null) ? $op['layout'] : ($panel['layoutDesktop'] ?? []));
-            syncStamp($panel, $rev, 'all', array_keys(syncContentFields($panel)));
+            syncStamp($panel, $rev, 'all', array_keys(syncContentFields($panel)), $ctx['clientId']);
             $data['items'][] = $panel;
             $ctx['untombstone'][$panel['id']] = true;
             unset($ctx['tombstones'][$panel['id']]);
@@ -556,8 +560,8 @@ function syncApplyOp(array &$data, array $op, array &$ctx)
             $at = isset($op['toIndex']) && is_int($op['toIndex']) ? max(0, min(count($toTodos), $op['toIndex'])) : count($toTodos);
             array_splice($toTodos, $at, 0, [$moved]);
             $data['items'][$tIdx]['todos'] = $toTodos;
-            syncStamp($data['items'][$fIdx], $rev, 'content', ['todos']);
-            syncStamp($data['items'][$tIdx], $rev, 'content', ['todos']);
+            syncStamp($data['items'][$fIdx], $rev, 'content', ['todos'], $ctx['clientId']);
+            syncStamp($data['items'][$tIdx], $rev, 'content', ['todos'], $ctx['clientId']);
             syncMarkChanged($ctx, $fromId);
             syncMarkChanged($ctx, $toId);
             return ['status' => 'applied'];
@@ -588,11 +592,71 @@ function syncApplyOp(array &$data, array $op, array &$ctx)
             if (syncFindPanelIndex($ctx['otherBoards'][$targetId]['data']['items'], $panelId) >= 0) {
                 $panel['id'] = syncNewPanelId($panel['type'] ?? 'panel');
             }
-            syncStamp($panel, $ctx['otherBoards'][$targetId]['rev'], 'all', array_keys(syncContentFields($panel)));
+            syncStamp($panel, $ctx['otherBoards'][$targetId]['rev'], 'all', array_keys(syncContentFields($panel)), $ctx['clientId']);
             $ctx['otherBoards'][$targetId]['data']['items'][] = $panel;
             array_splice($data['items'], $idx, 1);
             syncMarkDeleted($ctx, $panelId);
             return ['status' => 'applied', 'targetPanelId' => $panel['id']];
+
+        case 'archive_panel':
+            // Archive and removal happen in the same transaction.
+            $panelId = $op['panelId'] ?? null;
+            if (!syncValidId($panelId)) {
+                return syncReject('invalid');
+            }
+            $idx = syncFindPanelIndex($data['items'], $panelId);
+            if ($idx < 0) {
+                return syncReject(syncIsTombstoned($ctx, $panelId) ? 'deleted' : 'missing');
+            }
+            $panel = syncCleanPanel($data['items'][$idx]);
+            if (($panel['type'] ?? '') === 'shelf') {
+                return syncReject('invalid');
+            }
+            $archiveId = syncUuid();
+            $ctx['db']->prepare("INSERT INTO panel_archives (id, user_id, board_id, board_title, panel_id, panel_title, panel_type, search_text, data, archived_at)
+                VALUES (:id, :uid, :bid, :btitle, :pid, :ptitle, :ptype, :search, :data, NOW())")->execute([
+                ':id' => $archiveId,
+                ':uid' => $ctx['user']['id'],
+                ':bid' => $ctx['boardId'],
+                ':btitle' => mb_substr((string) ($data['boardTitle'] ?? ''), 0, 255) ?: null,
+                ':pid' => mb_substr($panelId, 0, 190),
+                ':ptitle' => mb_substr((string) ($panel['title'] ?? ''), 0, 255) ?: null,
+                ':ptype' => mb_substr((string) ($panel['type'] ?? ''), 0, 50) ?: null,
+                ':search' => syncPanelSearchText($panel) ?: null,
+                ':data' => json_encode($panel),
+            ]);
+            array_splice($data['items'], $idx, 1);
+            syncMarkDeleted($ctx, $panelId);
+            return ['status' => 'applied', 'archiveId' => $archiveId];
+
+        case 'restore_archive':
+            $archiveId = $op['archiveId'] ?? null;
+            if (!syncValidBoardId($archiveId)) {
+                return syncReject('invalid');
+            }
+            $stmt = $ctx['db']->prepare("SELECT data FROM panel_archives WHERE id = :id AND user_id = :uid LIMIT 1 FOR UPDATE");
+            $stmt->execute([':id' => $archiveId, ':uid' => $ctx['user']['id']]);
+            $row = $stmt->fetch();
+            if (!$row) {
+                return syncReject('missing');
+            }
+            $panel = json_decode($row['data'] ?? '', true);
+            if (!is_array($panel) || !is_string($panel['type'] ?? null)) {
+                return syncReject('invalid');
+            }
+            $panel = syncCleanPanel($panel);
+            if (!syncValidId($panel['id'] ?? null) || syncFindPanelIndex($data['items'], $panel['id']) >= 0) {
+                $panel['id'] = syncNewPanelId($panel['type']);
+            }
+            unset($panel['lastShelfId']);
+            syncApplyLayout($panel, is_array($op['layout'] ?? null) ? $op['layout'] : ($panel['layoutDesktop'] ?? []));
+            syncStamp($panel, $rev, 'all', array_keys(syncContentFields($panel)), $ctx['clientId']);
+            $data['items'][] = $panel;
+            $ctx['untombstone'][$panel['id']] = true;
+            unset($ctx['tombstones'][$panel['id']]);
+            $ctx['db']->prepare("DELETE FROM panel_archives WHERE id = :id AND user_id = :uid")->execute([':id' => $archiveId, ':uid' => $ctx['user']['id']]);
+            syncMarkChanged($ctx, $panel['id']);
+            return ['status' => 'applied', 'panelId' => $panel['id']];
     }
     return syncReject('unknown_type');
 }

@@ -166,16 +166,21 @@ function syncContentFields(array $fields)
     return $out;
 }
 
-function syncStamp(array &$panel, $rev, $kind, array $fields = [])
+// $clientId records which browser tab last wrote each field, so a tab's own
+// back-to-back edits never count as a conflict with each other.
+function syncStamp(array &$panel, $rev, $kind, array $fields = [], $clientId = '')
 {
     $panel['_rev'] = $rev;
     if ($kind === 'content' || $kind === 'all') {
         $panel['_crev'] = $rev;
         $frev = is_array($panel['_frev'] ?? null) ? $panel['_frev'] : [];
+        $fby = is_array($panel['_fby'] ?? null) ? $panel['_fby'] : [];
         foreach ($fields as $f) {
             $frev[$f] = $rev;
+            $fby[$f] = $clientId;
         }
         $panel['_frev'] = $frev;
+        $panel['_fby'] = $fby;
     }
     if ($kind === 'layout' || $kind === 'all') {
         $panel['_lrev'] = $rev;
@@ -186,4 +191,28 @@ function syncNewPanelId($type)
 {
     $prefix = preg_replace('/[^a-z]/', '', strtolower((string) $type)) ?: 'panel';
     return $prefix . '-' . round(microtime(true) * 1000) . '-' . substr(bin2hex(random_bytes(3)), 0, 4);
+}
+
+// Plain text of every string in a panel (titles, items, notes), for archive search.
+function syncPanelSearchText(array $panel)
+{
+    $parts = [];
+    array_walk_recursive($panel, function ($v, $k) use (&$parts) {
+        if (!is_string($v) || $v === '' || (is_string($k) && ($k === '' || $k[0] === '_' || in_array($k, ['id', 'type', 'url', 'panelBg', 'listStyle', 'lastShelfId', 'html'], true)))) {
+            return;
+        }
+        $text = trim(preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags($v), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
+        if ($text !== '') {
+            $parts[] = $text;
+        }
+    });
+    return mb_substr(implode(' ', $parts), 0, 60000);
+}
+
+function syncUuid()
+{
+    $d = random_bytes(16);
+    $d[6] = chr(ord($d[6]) & 0x0f | 0x40);
+    $d[8] = chr(ord($d[8]) & 0x3f | 0x80);
+    return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($d), 4));
 }

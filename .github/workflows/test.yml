@@ -38,3 +38,25 @@ jobs:
           PHP_CLI_SERVER_WORKERS=6 php -S 127.0.0.1:8099 -t . > /tmp/server.log 2>&1 &
           sleep 1
           BASE_URL=http://127.0.0.1:8099 php tests/sync_test.php || { cat /tmp/server.log; exit 1; }
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: New app type check, unit tests and build
+        working-directory: app
+        run: |
+          npm ci
+          npm run build
+          npm test
+      - name: New app end-to-end tests
+        run: |
+          mkdir -p /tmp/site
+          for f in "$PWD"/*.php "$PWD"/Backgrounds "$PWD"/favicon.ico; do ln -s "$f" /tmp/site/; done
+          ln -s "$PWD/app/dist" /tmp/site/next
+          PHP_CLI_SERVER_WORKERS=6 php -S 127.0.0.1:8098 -t /tmp/site > /tmp/site.log 2>&1 &
+          cd app
+          npm i --no-save playwright
+          npx playwright install --with-deps chromium
+          BASE_URL=http://127.0.0.1:8098 node e2e/run.mjs || { tail -50 /tmp/site.log; exit 1; }

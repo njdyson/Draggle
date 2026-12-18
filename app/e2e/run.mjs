@@ -1,0 +1,428 @@
+// End-to-end tests: the built app in a real browser against the real PHP
+// API and a scratch database. Run with the site served so that /next/ is
+// app/dist and the PHP files are at the root, e.g.
+//
+//   BASE_URL=http://127.0.0.1:8099 node e2e/run.mjs
+//
+// Each test registers a fresh account, so it can run against any scratch
+// database. Never point it at draggle.app.
+import { createRequire } from 'module';
+import assert from 'assert/strict';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+
+const BASE = (process.env.BASE_URL || 'http://127.0.0.1:8099').replace(/\/$/, '');
+if (/draggle\.app/.test(BASE)) throw new Error('Refusing to run against the live site');
+const APP = `${BASE}/next/`;
+
+const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
+const results = [];
+
+async function test(name, fn) {
+  const contexts = [];
+  const newPage = async (opts = {}) => {
+    const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 }, ...opts });
+    contexts.push(ctx);
+    const page = await ctx.newPage();
+    page.on('pageerror', (e) => console.log(`    [pageerror] ${e.message}`));
+    return page;
+  };
+  try {
+    await fn(newPage);
+    results.push([name, true]);
+    console.log(`  ok   ${name}`);
+  } catch (e) {
+    results.push([name, false]);
+    console.log(`  FAIL ${name}\n       ${String(e.stack || e).split('\n').slice(0, 4).join('\n       ')}`);
+  } finally {
+    for (const c of contexts) await c.close();
+  }
+}
+
+let seq = 0;
+async function register(page) {
+  const email = `e2e-${Date.now()}-${seq++}@test.invalid`;
+  await page.goto(APP);
+  await page.getByText('Create an account').click();
+  await page.getByPlaceholder('Email').fill(email);
+  await page.getByPlaceholder('Password', { exact: true }).fill('secret123');
+  await page.getByPlaceholder('Confirm password').fill('secret123');
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await saved(page);
+  return email;
+}
+
+async function login(page, email) {
+  await page.goto(APP);
+  await page.getByPlaceholder('Email').fill(email);
+  await page.getByPlaceholder('Password', { exact: true }).fill('secret123');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await saved(page);
+}
+
+async function saved(page, timeout = 10000) {
+  await page.getByTestId('sync-status').filter({ hasText: /(^|\s)Saved$|View only/ }).waitFor({ timeout });
+}
+
+async function addPanel(page, label) {
+  await page.getByRole('button', { name: '+ Panel' }).click();
+  await page.locator('.tb-menu').getByRole('button', { name: label, exact: true }).click();
+  const panel = page.locator('.panel').last();
+  await panel.waitFor();
+  return panel;
+}
+
+async function addTodo(panel, text) {
+  await panel.getByPlaceholder(/Add new/).fill(text);
+  await panel.getByPlaceholder(/Add new/).press('Enter');
+}
+
+async function boardJson(page) {
+  return page.evaluate(async () => {
+    const id = new URL(location.href).searchParams.get('board');
+    const t = localStorage.getItem('authToken');
+    const r = await fetch(`/sync.php?board=${id}`, { headers: { Authorization: `Bearer ${t}` } });
+    return r.json();
+  });
+}
+
+async function catchUp(page) {
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+}
+
+console.log(`End-to-end tests against ${BASE}`);
+
+await test('edits save and survive a reload', async (newPage) => {
+  const page = await newPage();
+  await register(page);
+  const list = await addPanel(page, 'Checklist');
+  await addTodo(list, 'Buy milk');
+  await addTodo(list, 'Call Sam');
+  await list.locator('input[type=checkbox]').first().check();
+  const note = await addPanel(page, 'Note');
+  await note.locator('.note-text').click();
+  await page.keyboard.type('Hello from the new app');
+  await page.locator('.viewport').click({ position: { x: 1300, y: 800 } });
+  await saved(page);
+  await page.reload();
+  await page.getByText('Call Sam').waitFor();
+  await page.getByText('Hello from the new app').waitFor();
+  assert.equal(await page.locator('.panel-checklist input[type=checkbox]').first().isChecked(), true);
+});
+
+await test('reloading straight after typing keeps the text', async (newPage) => {
+  const page = await newPage();
+  await register(page);
+  const note = await addPanel(page, 'Note');
+  await saved(page);
+  await note.locator('.note-text').click();
+  await page.keyboard.type('Typed then reloaded at once');
+  await page.reload();
+  await page.getByText('Typed then reloaded at once').waitFor({ timeout: 8000 });
+  await saved(page);
+  const data = await boardJson(page);
+  assert.match(data.items[0].content, /Typed then reloaded at once/);
+});
+
+await test('dragging and resizing a panel saves its layout', async (newPage) => {
+  const page = await newPage();
+  await register(page);
+  const panel = await addPanel(page, 'Note');
+  const head = panel.locator('.panel-head .grip');
+  const box = await head.boundingBox();
+  await page.mouse.move(box.x + 5, box.y + 5);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 205, box.y + 105, { steps: 8 });
+  await page.mouse.up();
+  const handle = panel.locator('.resize-handle');
+  const hb = await handle.boundingBox();
+  await page.mouse.move(hb.x + 8, hb.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(hb.x + 108, hb.y + 58, { steps: 6 });
+  await page.mouse.up();
+  await saved(page);
+  const data = await boardJson(page);
+  const l = data.items[0].layoutDesktop;
+  const zoom = Number((await page.getByTestId('zoom-level').innerText()).replace('%', '')) / 100;
+  assert.ok(Math.abs(l.left - (60 + 200 / zoom)) <= 10 || l.left > 100, `moved: ${JSON.stringify(l)}`);
+  assert.ok(l.width >= 420 + 90 / zoom - 10, `resized: ${JSON.stringify(l)}`);
+});
+
+await test('two devices see each other’s changes', async (newPage) => {
+  const a = await newPage();
+  const email = await register(a);
+  const list = await addPanel(a, 'Checklist');
+  await addTodo(list, 'From desktop');
+  await saved(a);
+  const b = await newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await login(b, email);
+  await b.getByTestId('mobile-list').waitFor();
+  await b.getByText('Checklist').first().click();
+  await b.getByText('From desktop').waitFor();
+  await addTodo(b.locator('.mobile-panel'), 'From phone');
+  await saved(b);
+  await catchUp(a);
+  await a.getByText('From phone').waitFor({ timeout: 5000 });
+  // The desktop moves the panel while the phone edits text: both kept.
+  const head = a.locator('.panel .grip').first();
+  const box = await head.boundingBox();
+  await a.mouse.move(box.x + 4, box.y + 4);
+  await a.mouse.down();
+  await a.mouse.move(box.x + 304, box.y + 4, { steps: 6 });
+  await a.mouse.up();
+  await addTodo(b.locator('.mobile-panel'), 'Second from phone');
+  await saved(a);
+  await saved(b);
+  const data = await boardJson(a);
+  const p = data.items[0];
+  assert.ok(p.layoutDesktop.left > 200, 'desktop move kept');
+  assert.deepEqual(p.todos.map((t) => t.text), ['From desktop', 'From phone', 'Second from phone']);
+});
+
+await test('an idle tab never saves', async (newPage) => {
+  const page = await newPage();
+  await register(page);
+  await addPanel(page, 'Note');
+  await saved(page);
+  const posts = [];
+  page.on('request', (r) => r.method() === 'POST' && r.url().includes('sync.php') && posts.push(r.url()));
+  await catchUp(page);
+  await page.mouse.move(700, 600);
+  await page.waitForTimeout(1500);
+  assert.equal(posts.length, 0);
+});
+
+await test('edits made offline are kept and sent when back online', async (newPage) => {
+  const page = await newPage();
+  await register(page);
+  const list = await addPanel(page, 'Checklist');
+  await saved(page);
+  await page.context().setOffline(true);
+  await addTodo(list, 'Written offline');
+  await page.getByTestId('sync-status').filter({ hasText: /Offline|retry/ }).waitFor({ timeout: 8000 });
+  const queued = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('draggle.outbox')).length);
+  assert.equal(queued, 1, 'change waits in the local queue');
+  await page.context().setOffline(false);
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await saved(page, 15000);
+  const data = await boardJson(page);
+  assert.equal(data.items[0].todos[0].text, 'Written offline');
+});
+
+await test('switching boards mid-edit loses nothing', async (newPage) => {
+  const page = await newPage();
+  await register(page);
+  const list = await addPanel(page, 'Checklist');
+  await saved(page);
+  const firstUrl = page.url();
+  page.once('dialog', (d) => d.accept('Second board'));
+  await page.getByTestId('board-picker').click();
+  await addTodo(list, 'Typed just before switching');
+  await page.getByRole('button', { name: '+ New board' }).click();
+  await page.getByTestId('board-picker').filter({ hasText: 'Second board' }).waitFor();
+  await saved(page);
+  await page.goto(firstUrl);
+  await page.getByText('Typed just before switching').waitFor({ timeout: 5000 });
+});
+
+await test('a panel only goes on a shelf when dropped on the "Add to shelf" box, with undo', async (newPage) => {
+  const page = await newPage();
+  await register(page);
+  await addPanel(page, 'Shelf');
+  const note = await addPanel(page, 'Note');
+  await note.locator('.panel-title').fill('Shelve me');
+  await note.locator('.panel-title').press('Enter');
+  // Move the note well away from the shelf first.
+  let box = await note.locator('.grip').boundingBox();
+  await page.mouse.move(box.x + 4, box.y + 4);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 600, box.y + 4, { steps: 6 });
+  await page.mouse.up();
+  await saved(page);
+  // Drop on the shelf body but not on the box: stays on the board, beside the shelf.
+  const shelf = page.locator('.panel-shelf');
+  box = await note.locator('.grip').boundingBox();
+  const sb = await shelf.boundingBox();
+  await page.mouse.move(box.x + 4, box.y + 4);
+  await page.mouse.down();
+  await page.mouse.move(sb.x + 40, sb.y + sb.height - 60, { steps: 10 });
+  await page.getByText('Add to shelf').waitFor();
+  await page.mouse.up();
+  await saved(page);
+  assert.equal(await page.locator('.panel').count(), 2, 'not shelved');
+  const nb = await note.boundingBox();
+  assert.ok(nb.x >= sb.x + sb.width, 'placed beside the shelf, not under it');
+  // Now drop on the box.
+  box = await note.locator('.grip').boundingBox();
+  await page.mouse.move(box.x + 4, box.y + 4);
+  await page.mouse.down();
+  await page.mouse.move(sb.x + 60, sb.y + 80, { steps: 10 });
+  const zone = page.locator('.shelf-zone');
+  const zb = await zone.boundingBox();
+  await page.mouse.move(zb.x + zb.width / 2, zb.y + zb.height / 2, { steps: 4 });
+  await page.mouse.up();
+  await page.locator('.shelf-title', { hasText: 'Shelve me' }).waitFor();
+  assert.equal(await page.locator('.panel').count(), 1, 'shelved');
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await page.locator('.panel', { has: page.locator('.panel-title[value="Shelve me"]') }).waitFor();
+  await saved(page);
+  const data = await boardJson(page);
+  assert.equal(data.items.length, 2);
+  assert.equal(data.items.find((p) => p.type === 'shelf').items.length, 0);
+});
+
+await test('shelf items saved by the old app can be put back on the board', async (newPage) => {
+  const page = await newPage();
+  await register(page);
+  const ids = await page.evaluate(async () => {
+    const t = localStorage.getItem('authToken');
+    const h = { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' };
+    const html = '<div class="panel checklist" id="checklist-old-1" style="left: 50px; top: 60px; width: 400px; height: 300px;"><div class="handle"></div><input type="text" class="panel-title" value="Old checklist"><ul class="todo-list"><li class="todo-item" id="todo-1"><div class="todo-content completed"><input type="checkbox" class="todo-checkbox" checked=""><span class="editable">Done item</span><div class="due-by"></div></div><ul class="subtasks"></ul></li></ul></div>';
+    const board = {
+      boardTitle: 'Old shelf',
+      settings: {},
+      items: [{ id: 'shelf-old', type: 'shelf', title: 'Old shelf', items: [{ kind: 'panel', title: 'Old checklist', panel: { id: 'checklist-old-1', type: 'checklist', title: 'Old checklist', html } }], layoutDesktop: { left: 20, top: 20, width: 300, height: 400, zIndex: 1 } }],
+    };
+    const r = await fetch('/board.php', { method: 'POST', headers: h, body: JSON.stringify(board) });
+    return r.json();
+  });
+  await page.goto(`${APP}?board=${ids.boardId}`);
+  await saved(page);
+  await page.getByTitle('Put on the board').click();
+  await page.getByText('Done item').waitFor();
+  assert.equal(await page.locator('.panel-checklist input[type=checkbox]').first().isChecked(), true);
+  await saved(page);
+});
+
+await test('a save from the old app makes the new app reload the board', async (newPage) => {
+  const page = await newPage();
+  await register(page);
+  await addPanel(page, 'Note');
+  await saved(page);
+  await page.evaluate(async () => {
+    const id = new URL(location.href).searchParams.get('board');
+    const t = localStorage.getItem('authToken');
+    const h = { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' };
+    const r = await fetch(`/board.php?id=${id}`, { headers: h });
+    const board = await r.json();
+    board.items.push({ id: 'note-from-old-app', type: 'note', title: 'Old app note', content: '<p>hi</p>', layoutDesktop: { left: 600, top: 100, width: 300, height: 200, zIndex: 9 } });
+    await fetch(`/board.php?id=${id}`, { method: 'PUT', headers: h, body: JSON.stringify(board) });
+  });
+  await catchUp(page);
+  await page.locator('.panel-title[value="Old app note"]').waitFor({ timeout: 5000 });
+});
+
+await test('zoom, fit and edge markers reach panels off screen', async (newPage) => {
+  const page = await newPage({ viewport: { width: 1000, height: 700 } });
+  await register(page);
+  const far = await addPanel(page, 'Note');
+  await far.locator('.panel-title').fill('Far away');
+  await far.locator('.panel-title').press('Enter');
+  await page.evaluate(() => {
+    // Pan away so the panel is off to the left.
+    const k = Object.keys(localStorage).find((x) => x.startsWith('draggle.view.'));
+    const v = JSON.parse(localStorage.getItem(k));
+    localStorage.setItem(k, JSON.stringify({ ...v, zoom: 1, panX: 3000, panY: 0 }));
+  });
+  await saved(page);
+  await page.reload();
+  await saved(page);
+  await page.locator('.edge-left').waitFor();
+  await page.locator('.edge-left').click();
+  assert.ok(await page.locator('.panel').first().isVisible());
+  assert.equal(await page.locator('.edge-left').count(), 0);
+  await page.getByRole('button', { name: 'Zoom in' }).click();
+  assert.equal(await page.getByTestId('zoom-level').innerText(), '120%');
+  await page.getByRole('button', { name: 'Fit' }).click();
+  const z = await page.getByTestId('zoom-level').innerText();
+  assert.ok(Number(z.replace('%', '')) <= 100);
+});
+
+await test('public boards are view-only for other people', async (newPage) => {
+  const owner = await newPage();
+  await register(owner);
+  const list = await addPanel(owner, 'Checklist');
+  await addTodo(list, 'Owner item');
+  await saved(owner);
+  const boardUrl = owner.url();
+  await owner.getByTestId('board-picker').click();
+  await owner.getByRole('button', { name: 'Board settings' }).click();
+  await owner.getByLabel('Anyone with the link can view').check();
+  await owner.getByRole('button', { name: 'Done' }).click();
+  await saved(owner);
+  const other = await newPage();
+  await register(other);
+  await other.goto(boardUrl);
+  await other.getByText('Owner item').waitFor();
+  await other.getByTestId('sync-status').filter({ hasText: 'View only' }).waitFor();
+  assert.equal(await other.getByPlaceholder(/Add new/).count(), 0);
+});
+
+await test('archive a panel, then restore it from the archive', async (newPage) => {
+  const page = await newPage();
+  await register(page);
+  const list = await addPanel(page, 'Checklist');
+  await addTodo(list, 'Keep me safe');
+  await saved(page);
+  page.on('dialog', (d) => d.accept());
+  await list.getByLabel('Panel menu').click();
+  await page.getByRole('button', { name: 'Archive panel' }).click();
+  await saved(page);
+  assert.equal(await page.getByText('Keep me safe').count(), 0);
+  await page.getByTestId('board-picker').click();
+  await page.getByTestId('open-archive').click();
+  await page.getByRole('button', { name: 'Restore here' }).first().click();
+  await page.getByRole('button', { name: 'Close' }).click();
+  await saved(page);
+  await page.getByText('Keep me safe').waitFor();
+  await page.reload();
+  await saved(page);
+  await page.getByText('Keep me safe').waitFor();
+  const data = await boardJson(page);
+  assert.equal((data.items || []).filter((p) => p.type === 'checklist').length, 1);
+});
+
+await test('save a panel as a template and add it again', async (newPage) => {
+  const page = await newPage();
+  await register(page);
+  const list = await addPanel(page, 'Checklist');
+  await addTodo(list, 'Template item');
+  await saved(page);
+  page.on('dialog', (d) => (d.type() === 'prompt' ? d.accept('My template') : d.accept()));
+  await list.getByLabel('Panel menu').click();
+  await page.getByRole('button', { name: 'Save as template' }).click();
+  await page.getByText('as a template').waitFor();
+  await page.getByRole('button', { name: '+ Panel' }).click();
+  await page.getByRole('button', { name: 'From a template…' }).click();
+  await page.getByRole('button', { name: /My template/ }).click();
+  await saved(page);
+  assert.equal(await page.getByText('Template item').count(), 2);
+  const data = await boardJson(page);
+  const lists = (data.items || []).filter((p) => p.type === 'checklist');
+  assert.equal(lists.length, 2);
+  assert.notEqual(lists[0].todos[0].id, lists[1].todos[0].id);
+});
+
+await test('search finds panels on this board and other boards', async (newPage) => {
+  const page = await newPage();
+  await register(page);
+  const list = await addPanel(page, 'Checklist');
+  await addTodo(list, 'Needle on first board');
+  await saved(page);
+  page.on('dialog', (d) => (d.type() === 'prompt' ? d.accept('Second board') : d.accept()));
+  await page.getByTestId('board-picker').click();
+  await page.getByRole('button', { name: '+ New board' }).click();
+  await page.getByTestId('board-picker').filter({ hasText: 'Second board' }).waitFor();
+  await saved(page);
+  await page.keyboard.press('Control+k');
+  await page.getByTestId('search-input').fill('needle');
+  await page.locator('.result').filter({ hasText: 'Needle on first board' }).click();
+  await saved(page);
+  await page.getByText('Needle on first board').waitFor();
+});
+
+await browser.close();
+const failed = results.filter(([, ok]) => !ok).length;
+console.log(`\n${results.length} tests, ${failed} failed`);
+process.exit(failed ? 1 : 0);

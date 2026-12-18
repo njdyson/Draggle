@@ -1,0 +1,374 @@
+import { useEffect, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
+import type { BoardData, Layout, Panel } from '../types';
+import { clampLayout, getLayout, maxZ, shelfEntryId, stripMeta, withFreshIds } from '../board';
+import { BODIES } from '../panels/bodies';
+import { ShelfBody } from './Shelf';
+import { dispatch, useApp } from '../store';
+import { useView } from '../view';
+import { api } from '../api';
+import { toast } from './Notices';
+import { toPlain } from '../html';
+import { saveAsTemplate } from './Dialogs';
+
+const SNAP = 8; // screen pixels
+const GAP = 10; // board pixels between snapped panels
+const COLOURS = ['', '#3b4252', '#5e3a3a', '#3a5e45', '#3a4a5e', '#5e553a', '#4b3a5e', '#e8e3d3', '#ffffff'];
+const unlocked = new Set<string>(); // content-locked panels opened in this tab
+
+type Props = { panel: Panel; board: BoardData; edit: boolean; opacity: number };
+
+function snapAxis(value: number, size: number, edges: number[], threshold: number): number {
+  // edges: other panels' edges; try aligning our start or end to them, with or without a gap.
+  let best = value;
+  let bestDist = threshold;
+  for (const e of edges) {
+    for (const cand of [e, e + GAP, e - size, e - size - GAP]) {
+      const d = Math.abs(cand - value);
+      if (d < bestDist) {
+        bestDist = d;
+        best = cand;
+      }
+    }
+  }
+  return best;
+}
+
+export function snapLayout(l: Layout, others: Layout[], zoom: number, mode: 'move' | 'resize'): Layout {
+  const t = SNAP / zoom;
+  const xs: number[] = [];
+  const ys: number[] = [];
+  for (const o of others) {
+    xs.push(o.left, o.left + o.width);
+    ys.push(o.top, o.top + o.height);
+  }
+  if (mode === 'move') {
+    return { ...l, left: snapAxis(l.left, l.width, xs, t), top: snapAxis(l.top, l.height, ys, t) };
+  }
+  const right = snapAxis(l.left + l.width, 0, xs, t);
+  const bottom = snapAxis(l.top + l.height, 0, ys, t);
+  return { ...l, width: right - l.left, height: bottom - l.top };
+}
+
+function shelfZoneAt(x: number, y: number): string | null {
+  for (const el of document.elementsFromPoint(x, y)) {
+    const id = (el as HTMLElement).dataset?.shelfZone;
+    if (id) return id;
+  }
+  return null;
+}
+
+export function PanelFrame({ panel, board, edit, opacity }: Props) {
+  const layout = getLayout(panel);
+  const zoom = useView((s) => s.zoom);
+  const setDrag = useView((s) => s.setDrag);
+  const [temp, setTemp] = useState<Layout | null>(null);
+  const [menu, setMenu] = useState(false);
+  const [, force] = useState(0);
+  const shown = temp || layout;
+  const isShelf = panel.type === 'shelf';
+  const locked = !!panel.contentLocked && !unlocked.has(panel.id);
+
+  const update = (fields: Partial<Panel>) => dispatch({ type: 'update_content', panelId: panel.id, baseRev: 0, fields });
+
+  const others = () =>
+    board.order.filter((id) => id !== panel.id).map((id) => getLayout(board.panels[id]));
+
+  const bringToFront = () => {
+    const top = maxZ(board);
+    if (edit && layout.zIndex < top) dispatch({ type: 'update_layout', panelId: panel.id, layout: { zIndex: top + 1 } });
+  };
+
+  const startGesture = (e: RPointerEvent, mode: 'move' | 'resize') => {
+    if (!edit || e.button !== 0) return;
+    const target = e.currentTarget as HTMLElement;
+    const sx = e.clientX;
+    const sy = e.clientY;
+    const start = layout;
+    const otherLayouts = others();
+    let moving = false;
+    let last: Layout = start;
+    let zone: string | null = null;
+    const pointerId = e.pointerId;
+
+    const move = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      const dx = (ev.clientX - sx) / zoom;
+      const dy = (ev.clientY - sy) / zoom;
+      if (!moving) {
+        if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < 4) return;
+        moving = true;
+        try {
+          target.setPointerCapture(pointerId);
+        } catch {
+          /* ignore */
+        }
+        (document.activeElement as HTMLElement | null)?.blur?.();
+      }
+      ev.preventDefault();
+      let next: Layout =
+        mode === 'move'
+          ? { ...start, left: start.left + dx, top: start.top + dy }
+          : { ...start, width: Math.max(200, start.width + dx), height: Math.max(150, start.height + dy) };
+      if (!ev.altKey) next = snapLayout(next, otherLayouts, zoom, mode);
+      last = clampLayout(next);
+      setTemp(last);
+      if (mode === 'move' && !isShelf) {
+        zone = shelfZoneAt(ev.clientX, ev.clientY);
+        const v = useView.getState();
+        setDrag({ panelId: panel.id, x: v.panX + ev.clientX / zoom, y: v.panY + ev.clientY / zoom });
+        document.querySelectorAll('[data-shelf-zone]').forEach((el) => el.classList.toggle('over', (el as HTMLElement).dataset.shelfZone === zone));
+      }
+    };
+
+    const up = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      setDrag(null);
+      if (!moving) return;
+      if (zone) {
+        setTemp(null);
+        shelve(panel, zone, start);
+        return;
+      }
+      let final = last;
+      if (mode === 'move') final = clearOfShelves(final, board, panel.id);
+      const top = maxZ(board);
+      dispatch({
+        type: 'update_layout',
+        panelId: panel.id,
+        layout: { left: final.left, top: final.top, width: final.width, height: final.height, zIndex: layout.zIndex < top ? top + 1 : layout.zIndex },
+      });
+      // Keep showing the dragged position until the store has it.
+      requestAnimationFrame(() => setTemp(null));
+    };
+
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  };
+
+  const Body = BODIES[panel.type];
+  const bg = panel.panelBg || undefined;
+
+  return (
+    <div
+      className={`panel panel-${panel.type} ${temp ? 'dragging' : ''}`}
+      data-panel-id={panel.id}
+      data-testid={`panel-${panel.id}`}
+      style={{
+        left: shown.left,
+        top: shown.top,
+        width: shown.width,
+        height: shown.height,
+        zIndex: temp ? 100000 : shown.zIndex,
+        backgroundColor: bg,
+        opacity: panel.type === 'image' ? 1 : opacity,
+      }}
+      onPointerDownCapture={(e) => {
+        if (e.button === 0 && !(e.target as HTMLElement).closest('.panel-menu')) bringToFront();
+      }}
+    >
+      <div className="panel-head" onPointerDown={(e) => startGesture(e, 'move')}>
+        <span className="grip" aria-hidden>
+          ⋮⋮
+        </span>
+        <input
+          className="panel-title"
+          defaultValue={panel.title || ''}
+          key={panel.title || ''}
+          readOnly={!edit}
+          aria-label="Panel title"
+          onFocus={(e) => e.currentTarget.select()}
+          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+          onBlur={(e) => {
+            const v = e.currentTarget.value;
+            if (v !== (panel.title || '')) update({ title: v });
+          }}
+        />
+        <button className="panel-menu-button" aria-label="Panel menu" onPointerDown={(e) => e.stopPropagation()} onClick={() => setMenu(!menu)}>
+          ⋯
+        </button>
+        {menu && <PanelMenu panel={panel} board={board} edit={edit} close={() => setMenu(false)} update={update} />}
+      </div>
+      <div className="panel-body">
+        {locked ? (
+          <LockedOverlay
+            onUnlock={() => {
+              unlocked.add(panel.id);
+              force((n) => n + 1);
+            }}
+          />
+        ) : isShelf ? (
+          <ShelfBody panel={panel} board={board} edit={edit} />
+        ) : Body ? (
+          <Body panel={panel} edit={edit} update={update} />
+        ) : (
+          <div className="unknown">This panel type ({panel.type}) is not supported yet.</div>
+        )}
+      </div>
+      {edit && <div className="resize-handle" onPointerDown={(e) => startGesture(e, 'resize')} aria-hidden />}
+    </div>
+  );
+}
+
+// A panel dropped over a shelf (outside its drop zone) goes beside it,
+// never hidden underneath.
+function clearOfShelves(l: Layout, board: BoardData, selfId: string): Layout {
+  for (const id of board.order) {
+    const p = board.panels[id];
+    if (id === selfId || p.type !== 'shelf') continue;
+    const s = getLayout(p);
+    const overlaps = l.left < s.left + s.width && l.left + l.width > s.left && l.top < s.top + s.height && l.top + l.height > s.top;
+    if (overlaps) return clampLayout({ ...l, left: s.left + s.width + GAP });
+  }
+  return l;
+}
+
+function shelve(panel: Panel, shelfId: string, original: Layout) {
+  dispatch({ type: 'move_to_shelf', panelId: panel.id, shelfId });
+  toast(`Added to shelf.`, {
+    label: 'Undo',
+    run: () => {
+      const b = useApp.getState().board.local;
+      const shelf = b?.panels[shelfId];
+      const entries = shelf?.items || [];
+      const index = entries.findIndex((en) => shelfEntryId(en) === panel.id);
+      if (index < 0) return;
+      dispatch({ type: 'move_from_shelf', shelfId, entryIndex: index, entryId: panel.id, panel: stripMeta(panel), layout: original });
+    },
+  });
+}
+
+function PanelMenu({ panel, board, edit, close, update }: { panel: Panel; board: BoardData; edit: boolean; close: () => void; update: (f: Partial<Panel>) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const boards = useApp((s) => s.boards);
+  const currentBoard = useApp((s) => s.board.boardId);
+  const [moveOpen, setMoveOpen] = useState(false);
+  useEffect(() => {
+    const onDown = (e: PointerEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) close();
+    };
+    window.addEventListener('pointerdown', onDown, true);
+    return () => window.removeEventListener('pointerdown', onDown, true);
+  }, [close]);
+
+  const item = (label: string, run: () => void, danger = false): ReactNode => (
+    <button
+      className={danger ? 'danger' : ''}
+      onClick={() => {
+        run();
+        close();
+      }}
+    >
+      {label}
+    </button>
+  );
+
+  const l = getLayout(panel);
+  return (
+    <div className="panel-menu menu" ref={ref} onPointerDown={(e) => e.stopPropagation()}>
+      {item('Copy as text', () => void navigator.clipboard?.writeText(panelText(panel)))}
+      {edit && (
+        <>
+          {item('Duplicate', () =>
+            dispatch({
+              type: 'create_panel',
+              panel: { ...withFreshIds(panel), title: `${panel.title || ''} copy`.trim(), layoutDesktop: { ...l, left: l.left + 30, top: l.top + 30, zIndex: maxZ(board) + 1 } },
+            }),
+          )}
+          {panel.type !== 'shelf' && item('Save as template', () => void saveAsTemplate(panel))}
+          {panel.type === 'list' && item(panel.listStyle === 'unordered' ? 'Numbered list' : 'Bulleted list', () => update({ listStyle: panel.listStyle === 'unordered' ? 'ordered' : 'unordered' }))}
+          {panel.type === 'checklist' && item('Remove completed', () => update({ todos: (panel.todos || []).filter((t) => !t.checked) }))}
+          {panel.type === 'process' && item(panel.showNumbers === false ? 'Show numbers' : 'Hide numbers', () => update({ showNumbers: panel.showNumbers === false }))}
+          {panel.type === 'image' && item(panel.hideUrl ? 'Show image address' : 'Hide image address', () => update({ hideUrl: !panel.hideUrl }))}
+          {panel.type === 'image' && item(panel.hideCaption ? 'Show caption' : 'Hide caption', () => update({ hideCaption: !panel.hideCaption }))}
+          {panel.type !== 'shelf' && item(panel.contentLocked ? 'Unlock content' : 'Lock content', () => update({ contentLocked: !panel.contentLocked }))}
+          <div className="menu-swatches">
+            {COLOURS.map((c) => (
+              <button
+                key={c || 'none'}
+                title={c ? c : 'Default colour'}
+                className={`swatch ${c ? '' : 'swatch-none'}`}
+                style={{ background: c || undefined }}
+                onClick={() => {
+                  update({ panelBg: c });
+                  close();
+                }}
+              />
+            ))}
+          </div>
+          {panel.type !== 'shelf' && (
+            <button onClick={() => setMoveOpen(!moveOpen)}>Move to board ▸</button>
+          )}
+          {moveOpen && (
+            <div className="submenu">
+              {boards
+                .filter((b) => b.id !== currentBoard && (Number(b.is_owner) === 1 || Number(b.is_shared) === 1))
+                .map((b) => (
+                  <button
+                    key={b.id}
+                    onClick={() => {
+                      dispatch({ type: 'move_to_board', panelId: panel.id, targetBoardId: b.id });
+                      toast(`Moved to "${b.title}".`);
+                      close();
+                    }}
+                  >
+                    {b.title || 'Untitled'}
+                  </button>
+                ))}
+            </div>
+          )}
+          {panel.type !== 'shelf' &&
+            item('Archive panel', () => {
+              dispatch({ type: 'archive_panel', panelId: panel.id });
+              toast(`Archived "${panel.title || 'panel'}". Find it under Archive in the board menu.`);
+            })}
+          {item(
+            'Delete panel',
+            () => {
+              if (window.confirm(`Delete "${panel.title || 'this panel'}"?`)) dispatch({ type: 'delete_panel', panelId: panel.id });
+            },
+            true,
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function LockedOverlay({ onUnlock }: { onUnlock: () => void }) {
+  const [pw, setPw] = useState('');
+  const [err, setErr] = useState('');
+  return (
+    <form
+      className="locked"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        try {
+          await api.verifyPassword(pw);
+          onUnlock();
+        } catch {
+          setErr('Wrong password');
+        }
+      }}
+    >
+      <div>🔒 Content locked</div>
+      <input type="password" placeholder="Your password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" />
+      <button type="submit">Unlock</button>
+      {err && <div className="error">{err}</div>}
+    </form>
+  );
+}
+
+export function panelText(p: Panel): string {
+  const lines: string[] = [p.title || ''];
+  if (p.todos) for (const t of p.todos) lines.push(`${p.type === 'checklist' ? (t.checked ? '[x] ' : '[ ] ') : '- '}${toPlain(t.text)}`);
+  if (p.content && p.type === 'note') lines.push(toPlain(p.content));
+  if (p.steps) p.steps.forEach((s, i) => lines.push(`${i + 1}. ${s.text || ''}${s.time ? ` (${s.time})` : ''}${s.description ? ` - ${s.description}` : ''}`));
+  if (p.qa) p.qa.forEach((q) => lines.push(`Q: ${q.question || ''}\nA: ${q.answer || ''}`));
+  if (p.links) p.links.forEach((l) => lines.push(`${l.title || ''} ${l.url || ''}`.trim()));
+  if (p.type === 'image') lines.push(p.url || '');
+  return lines.filter(Boolean).join('\n');
+}
