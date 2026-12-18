@@ -698,6 +698,12 @@ li:hover > div > .row-actions,
 .shelf-title {
   flex: 1;
 }
+/* Shelf row buttons sit in the row itself, so they stay inside the panel. */
+.shelf-list .row-actions {
+  position: static;
+  background: none;
+  box-shadow: none;
+}
 
 /* Locked, notices, dialogs, login */
 .locked {
@@ -1070,4 +1076,528 @@ tr:hover .row-remove {
 .data-table.grid {
   margin-right: 18px;
   width: calc(100% - 18px);
+}
+
+/* ------------------------------------------------------------------ */
+/* Design refresh (Dec 2026): calmer spacing, custom checkboxes,       */
+/* frosted panels, pill dates and hover toolbars.                     */
+/* ------------------------------------------------------------------ */
+:root {
+  --panel: #1f232b;
+  --panel-solid: #1f232b;
+  --panel-head: transparent;
+  --text: #eceef2;
+  --muted: #8d94a1;
+  --faint: rgba(255, 255, 255, 0.06);
+  --line: rgba(255, 255, 255, 0.08);
+  --accent: #7aa7ff;
+  --accent-soft: rgba(122, 167, 255, 0.16);
+  --danger: #ff8a80;
+  --danger-soft: rgba(255, 138, 128, 0.14);
+  --toolbar: rgba(17, 19, 24, 0.72);
+  --menu: #23272f;
+  --hover: rgba(255, 255, 255, 0.06);
+  --radius: 14px;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.25), 0 8px 28px rgba(0, 0, 0, 0.28);
+}
+body[data-theme='light'] {
+  --panel: #ffffff;
+  --panel-solid: #ffffff;
+  --panel-head: transparent;
+  --text: #1c1f24;
+  --muted: #6b7280;
+  --faint: rgba(0, 0, 0, 0.04);
+  --line: rgba(0, 0, 0, 0.08);
+  --accent: #3b6fe0;
+  --accent-soft: rgba(59, 111, 224, 0.12);
+  --toolbar: rgba(255, 255, 255, 0.78);
+  --menu: #ffffff;
+  --hover: rgba(0, 0, 0, 0.05);
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 8px 28px rgba(0, 0, 0, 0.12);
+}
+body {
+  font: 14px/1.55 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Inter', Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+button {
+  border-radius: 8px;
+  padding: 4px 10px;
+  transition: background 0.12s, color 0.12s;
+}
+button:hover {
+  background: var(--hover);
+}
+input,
+select {
+  border-radius: 8px;
+  padding: 6px 10px;
+  background: var(--faint);
+  border-color: transparent;
+}
+input:focus,
+select:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+/* Toolbar: frosted bar with grouped controls */
+.toolbar {
+  height: 52px;
+  padding: 0 14px;
+  backdrop-filter: blur(16px) saturate(1.4);
+  border-bottom: 1px solid var(--line);
+}
+.tb-board {
+  font-size: 15px;
+}
+.zoom {
+  background: var(--faint);
+  border-radius: 10px;
+  padding: 2px;
+}
+.zoom button {
+  min-width: 30px;
+  padding: 3px 8px;
+}
+.sync {
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--faint);
+}
+.sync .dot {
+  width: 7px;
+  height: 7px;
+  box-shadow: 0 0 0 3px rgba(87, 212, 138, 0.18);
+}
+
+/* Menus */
+.menu {
+  border-radius: 12px;
+  padding: 6px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
+}
+.menu > button,
+.menu > a,
+.submenu > button {
+  padding: 7px 10px;
+  border-radius: 8px;
+}
+.menu-label {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* Panels: frosted card, quiet header */
+.panel {
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  border: 1px solid var(--line);
+  backdrop-filter: blur(18px) saturate(1.3);
+}
+.panel.dragging {
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2), 0 24px 60px rgba(0, 0, 0, 0.4);
+}
+.panel-head {
+  padding: 8px 8px 6px 6px;
+  gap: 2px;
+  background: transparent;
+}
+.grip {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  margin: 0;
+  opacity: 0.45;
+  border-radius: 6px;
+}
+.grip svg {
+  display: block;
+  pointer-events: none;
+}
+.panel:hover .grip {
+  opacity: 0.9;
+}
+.panel-title {
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  padding: 3px 4px;
+  border-radius: 6px;
+}
+.panel-title:focus {
+  outline: none;
+  background: var(--faint);
+}
+.panel-head > button {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  font-size: 15px;
+}
+.panel-body {
+  padding: 4px 16px 16px;
+}
+.resize-handle {
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.panel:hover .resize-handle {
+  opacity: 0.5;
+}
+.focus-panel {
+  border-radius: 18px;
+}
+.focus-head {
+  padding: 14px 18px 8px;
+}
+.focus-body {
+  padding: 8px 26px 24px;
+}
+
+/* Rows: one rhythm for every list style */
+.todo {
+  padding: 0;
+}
+.todo-row,
+.subtasks li {
+  gap: 10px;
+  padding: 5px 8px;
+  margin: 0 -8px;
+  border-radius: 8px;
+  align-items: flex-start;
+  line-height: 22px;
+}
+.todo-row:hover,
+.subtasks li:hover {
+  background: var(--faint);
+}
+.todo-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 2px;
+}
+.todo-text {
+  flex: 0 1 auto;
+}
+.todo.done > .todo-row .todo-text,
+.subtasks li.done .todo-text {
+  color: var(--muted);
+  text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent);
+}
+
+/* Checkboxes */
+.todo-row input[type='checkbox'],
+.subtasks input[type='checkbox'] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 18px;
+  height: 18px;
+  margin: 2px 0 0;
+  padding: 0;
+  border: 1.5px solid color-mix(in srgb, var(--muted) 75%, transparent);
+  border-radius: 6px;
+  background: transparent;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s;
+}
+.todo-row input[type='checkbox']:hover,
+.subtasks input[type='checkbox']:hover {
+  border-color: var(--accent);
+}
+.todo-row input[type='checkbox']:checked,
+.subtasks input[type='checkbox']:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.todo-row input[type='checkbox']:checked::after,
+.subtasks input[type='checkbox']:checked::after {
+  content: '';
+  width: 5px;
+  height: 9px;
+  border: solid #fff;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+.todo-row input[type='checkbox']:focus-visible,
+.subtasks input[type='checkbox']:focus-visible {
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.subtasks {
+  padding-left: 28px;
+  margin: 0;
+  font-size: 13.5px;
+}
+.subtasks li {
+  padding-top: 3px;
+  padding-bottom: 3px;
+}
+.subtasks input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  border-radius: 5px;
+  margin-top: 3px;
+}
+.subtasks input[type='checkbox']:checked::after {
+  width: 4px;
+  height: 8px;
+}
+
+/* Bullets and numbers line up with checklist text */
+.todo-list:not(.ordered):not(.checks):not(.process) {
+  padding-left: 18px;
+}
+.todo-list.ordered {
+  padding-left: 22px;
+}
+.todo-list:not(.checks):not(.process) > .todo::marker {
+  color: var(--muted);
+}
+
+/* Date pill */
+.due {
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 18px;
+  padding: 0 8px;
+  margin: 0;
+  border-radius: 999px;
+  background: var(--faint);
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+}
+.due.overdue {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.due-clear {
+  padding: 0 0 0 4px;
+  margin-right: -4px;
+  background: none !important;
+}
+
+/* Hover toolbar for row buttons */
+.row-actions {
+  top: 3px;
+  right: 4px;
+  gap: 1px;
+  padding: 2px;
+  background: var(--menu);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+}
+.row-actions button {
+  padding: 0;
+  width: 22px;
+  height: 20px;
+  line-height: 20px;
+  font-size: 13px;
+  border-radius: 6px;
+}
+.subtasks .row-actions {
+  top: 1px;
+}
+li:hover > .row-actions,
+li:hover > div > .row-actions {
+  opacity: 1;
+}
+li:has(.editable:focus) > .todo-row > .row-actions,
+.subtasks li:has(.editable:focus) > .row-actions {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Quiet "add" field */
+.add-input {
+  margin-top: 6px;
+  background: transparent;
+  border: 1px dashed var(--line);
+  padding: 6px 10px;
+}
+.add-input:hover {
+  background: var(--faint);
+}
+.add-input:focus {
+  border-style: solid;
+  background: var(--faint);
+}
+.add-button {
+  margin-top: 6px;
+  font-weight: 500;
+}
+
+/* Process: numbered badge, title, time column */
+.todo-list.process > .todo {
+  padding: 2px 0;
+  border-bottom: 1px solid var(--line);
+}
+.todo-list.process > .todo:last-of-type {
+  border-bottom: 0;
+}
+.todo-list.process .todo-row {
+  padding-top: 6px;
+  padding-bottom: 2px;
+}
+.step-no {
+  flex: none;
+  min-width: 0;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  line-height: 1;
+}
+.todo-list.process .todo-text {
+  font-weight: 600;
+}
+.step-time {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  min-width: 3.2em;
+  color: var(--muted);
+}
+.todo-list.process .row-actions {
+  right: calc(3.2em + 14px);
+}
+.step-desc {
+  font-size: 13px;
+  color: var(--muted);
+  padding-bottom: 6px;
+}
+.todo-list.process .todo-row:has(.step-no) + .step-desc {
+  padding-left: 32px;
+}
+.todo > .step-desc {
+  margin-left: 28px;
+}
+
+/* Note */
+.note-tools {
+  gap: 2px;
+  padding: 3px;
+  margin-bottom: 10px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--faint);
+  width: fit-content;
+}
+.note-tools button {
+  min-width: 28px;
+  padding: 2px 8px;
+  border-radius: 7px;
+  color: var(--muted);
+}
+.note-tools button.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.note-doc h2 {
+  font-size: 1.3em;
+  letter-spacing: -0.01em;
+}
+.note-doc p {
+  margin: 0 0 0.6em;
+}
+
+/* Table: light rules, uppercase headers */
+.data-table th,
+.data-table td {
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  padding: 7px 10px;
+}
+.data-table th {
+  background: transparent;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.data-table tr:hover td {
+  background: var(--faint);
+}
+.data-table td + td,
+.data-table th + th {
+  border-left: 1px solid var(--line);
+}
+.table-tools {
+  margin-top: 8px;
+}
+.table-tools button {
+  color: var(--accent);
+  font-size: 12.5px;
+}
+
+/* Shelf */
+.shelf-list li {
+  padding: 6px 4px;
+  gap: 10px;
+}
+.shelf-list li:last-child {
+  border-bottom: 0;
+}
+.shelf-type {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  min-width: 0;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--faint);
+}
+.shelf-list .row-actions {
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+}
+
+/* Q&A, links */
+.qa-q {
+  gap: 6px;
+  padding: 4px 0;
+}
+.qa-a {
+  padding: 0 0 10px 30px;
+}
+.link-list li {
+  padding: 3px 0;
+}
+.link-row a {
+  text-decoration: none;
+}
+.link-row a:hover {
+  text-decoration: underline;
+}
+
+/* Dialogs, notices */
+.dialog {
+  border-radius: 16px;
+  padding: 22px 24px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.45);
+}
+.notice {
+  border-radius: 12px;
+  padding: 10px 14px;
 }

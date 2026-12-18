@@ -157,17 +157,19 @@ export function ListBody({ panel, edit, update }: BodyProps) {
             <div className="todo-row">
               {checks && <input type="checkbox" checked={!!t.checked} disabled={!edit} onChange={(e) => patch(t.id, { checked: e.target.checked })} />}
               {numbered && <span className="step-no">{i + 1}</span>}
-              <Editable as="span" value={t.text} disabled={!edit} singleLine placeholder={process ? 'Step' : undefined} className="todo-text" onCommit={(v) => patch(t.id, { text: v })} />
+              <span className="todo-main">
+                <Editable as="span" value={t.text} disabled={!edit} singleLine placeholder={process ? 'Step' : undefined} className="todo-text" onCommit={(v) => patch(t.id, { text: v })} />
+                <DueDate
+                  key={dateFor === t.id ? 'open' : 'shut'}
+                  value={t.date}
+                  done={t.checked}
+                  edit={edit}
+                  startOpen={dateFor === t.id}
+                  onClose={() => setDateFor(null)}
+                  onChange={(iso) => patch(t.id, { date: storeDate(iso, v2) })}
+                />
+              </span>
               {process && <Editable as="span" plain singleLine value={t.time} disabled={!edit} placeholder="Time" className="step-time" onCommit={(v) => patch(t.id, { time: v })} />}
-              <DueDate
-                key={dateFor === t.id ? 'open' : 'shut'}
-                value={t.date}
-                done={t.checked}
-                edit={edit}
-                startOpen={dateFor === t.id}
-                onClose={() => setDateFor(null)}
-                onChange={(iso) => patch(t.id, { date: storeDate(iso, v2) })}
-              />
               {edit && (
                 <span className="row-actions">
                   {!process && (
@@ -194,8 +196,10 @@ export function ListBody({ panel, edit, update }: BodyProps) {
                 {subs(t).map((s) => (
                   <li key={s.id} className={s.checked && checks ? 'done' : ''}>
                     {checks && <input type="checkbox" checked={!!s.checked} disabled={!edit} onChange={(e) => patchSub(t, s.id, { checked: e.target.checked })} />}
-                    <Editable as="span" value={s.text} disabled={!edit} singleLine placeholder="Subitem" onCommit={(v) => patchSub(t, s.id, { text: v })} />
-                    <DueDate value={subDate(s)} done={s.checked} edit={edit} onChange={(iso) => patchSub(t, s.id, v2 ? { date: iso } : { dueDate: storeDate(iso, false) })} />
+                    <span className="todo-main">
+                      <Editable as="span" value={s.text} disabled={!edit} singleLine placeholder="Subitem" className="todo-text" onCommit={(v) => patchSub(t, s.id, { text: v })} />
+                      <DueDate value={subDate(s)} done={s.checked} edit={edit} onChange={(iso) => patchSub(t, s.id, v2 ? { date: iso } : { dueDate: storeDate(iso, false) })} />
+                    </span>
                     {edit && (
                       <span className="row-actions">
                         <button title="Delete subitem" onClick={() => patch(t.id, { subtasks: subs(t).filter((x) => x.id !== s.id) })}>
