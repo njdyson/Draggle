@@ -626,7 +626,7 @@ await test('an old-style panel restored from the archive is converted', async (n
 await test('on a phone, tapping outside a toolbar menu closes it without opening what is underneath', async (newPage) => {
   const page = await newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await register(page);
-  await page.getByRole('button', { name: '+ New panel' }).click();
+  await page.getByRole('button', { name: 'New panel' }).click();
   await page.getByRole('button', { name: 'Note', exact: true }).click();
   await page.getByRole('button', { name: 'Back' }).click();
   const item = page.locator('.mobile-item').first();

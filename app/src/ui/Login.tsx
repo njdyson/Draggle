@@ -25,6 +25,7 @@ export function Login() {
           }
         }}
       >
+        <img className="login-logo" src="/favicon.svg" alt="" width="56" height="56" />
         <h1>Draggle</h1>
         <input type="email" placeholder="Email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
         <input
