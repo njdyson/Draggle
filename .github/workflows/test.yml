@@ -1,0 +1,40 @@
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  php:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: draggle_test
+          MYSQL_USER: dt
+          MYSQL_PASSWORD: dtpass
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    env:
+      DB_HOST: 127.0.0.1
+      DB_NAME: draggle_test
+      DB_USER: dt
+      DB_PASS: dtpass
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.2"
+          extensions: pdo_mysql, curl, mbstring
+      - name: Lint PHP
+        run: for f in *.php tests/*.php; do php -l "$f" > /dev/null || exit 1; done
+      - name: Sync endpoint tests
+        run: |
+          PHP_CLI_SERVER_WORKERS=6 php -S 127.0.0.1:8099 -t . > /tmp/server.log 2>&1 &
+          sleep 1
+          BASE_URL=http://127.0.0.1:8099 php tests/sync_test.php || { cat /tmp/server.log; exit 1; }

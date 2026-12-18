@@ -1,6 +1,7 @@
 <?php
 header('Content-Type: application/json');
 require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/sync_lib.php';
 
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $db = getDb();
@@ -9,7 +10,7 @@ $table = 'boards_app';
 $templatesTable = 'panel_templates';
 $archiveTable = 'panel_archives';
 
-if (!draggleSchemaChecked('board-v1')) {
+if (!draggleSchemaChecked('board-v2')) {
     ensureUsersTable($db);
     ensureUsersColumns($db);
     ensureSessionsTable($db);
@@ -21,7 +22,8 @@ if (!draggleSchemaChecked('board-v1')) {
     ensureArchiveTable($db, $archiveTable);
     ensureArchiveColumns($db, $archiveTable);
     ensureSharesTable($db);
-    draggleMarkSchemaChecked('board-v1');
+    ensureSyncSchema($db);
+    draggleMarkSchemaChecked('board-v2');
 }
 
 // Handle lightweight lock API before board CRUD
@@ -463,11 +465,11 @@ function persistBoard(PDO $db, $table, $id, array $payload, $isUpdate, $user)
     $db->beginTransaction();
     try {
         if ($isUpdate) {
-            $sql = "UPDATE {$table} SET title = :title, background = :background, opacity = :opacity, font_size = :font_size, show_title = :show_title, user_id = :user_id, is_public = :is_public, is_default = :is_default, data = :data, updated_at = NOW() WHERE id = :id";
+            $sql = "UPDATE {$table} SET title = :title, background = :background, opacity = :opacity, font_size = :font_size, show_title = :show_title, user_id = :user_id, is_public = :is_public, is_default = :is_default, data = :data, updated_at = NOW(), reset_rev = rev + 1, rev = rev + 1 WHERE id = :id";
             $stmt = $db->prepare($sql);
             $stmt->execute($params);
         } else {
-            $sql = "INSERT INTO {$table} (id, title, background, opacity, font_size, show_title, user_id, is_public, is_default, data, created_at, updated_at) VALUES (:id, :title, :background, :opacity, :font_size, :show_title, :user_id, :is_public, :is_default, :data, NOW(), NOW())";
+            $sql = "INSERT INTO {$table} (id, title, background, opacity, font_size, show_title, user_id, is_public, is_default, data, created_at, updated_at, rev, reset_rev) VALUES (:id, :title, :background, :opacity, :font_size, :show_title, :user_id, :is_public, :is_default, :data, NOW(), NOW(), 1, 1)";
             $stmt = $db->prepare($sql);
             $stmt->execute($params);
         }
@@ -1391,7 +1393,7 @@ function handleMovePanel(PDO $db, $table, $user)
         respond(500, ['error' => 'Failed to encode board data']);
     }
 
-    $update = $db->prepare("UPDATE {$table} SET data = :data, updated_at = NOW() WHERE id = :id");
+    $update = $db->prepare("UPDATE {$table} SET data = :data, updated_at = NOW(), reset_rev = rev + 1, rev = rev + 1 WHERE id = :id");
     $update->execute([':data' => $newData, ':id' => $targetBoardId]);
 
     respond(200, ['success' => true]);
