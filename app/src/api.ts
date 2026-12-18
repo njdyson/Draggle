@@ -114,18 +114,6 @@ export const api = {
   deleteBoard: (id: string) => request<unknown>(`board.php?id=${encodeURIComponent(id)}`, { method: 'DELETE' }),
   loadBoard: (id: string, since?: number) =>
     request<SyncResponse>(`sync.php?board=${encodeURIComponent(id)}${since !== undefined ? `&since=${since}` : ''}`),
-  upgradeBoard: (id: string, baseRev: number, items: Panel[]) =>
-    request<{ rev: number; snapshotId: string }>(`sync.php?board=${encodeURIComponent(id)}&action=upgrade`, {
-      method: 'POST',
-      body: JSON.stringify({ baseRev, items }),
-    }),
-  snapshots: (id: string) =>
-    request<{ snapshots: { id: string; reason: string; rev: number; createdAt: string }[] }>(`sync.php?board=${encodeURIComponent(id)}&action=snapshots`).then((r) => r.snapshots || []),
-  restoreSnapshot: (id: string, snapshotId: string) =>
-    request<{ rev: number; snapshotId: string }>(`sync.php?board=${encodeURIComponent(id)}&action=restore`, {
-      method: 'POST',
-      body: JSON.stringify({ snapshotId }),
-    }),
   sendOps: (id: string, clientId: string, ops: Op[]) =>
     request<PostResponse>(`sync.php?board=${encodeURIComponent(id)}`, {
       method: 'POST',
