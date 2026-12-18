@@ -760,6 +760,103 @@ await test('an encrypted panel on a phone shows as locked until unlocked', async
   await phone.getByText('Phone secret').waitFor();
 });
 
+// AI writing. Needs the PHP server started with AI_SECRET set and
+// AI_GOOGLE_BASE / AI_XAI_BASE pointing at a fake provider that accepts the
+// keys "test-google-key" and "test-xai-key" (see e2e/fake-ai.mjs), so it
+// only runs with E2E_AI=1.
+if (process.env.E2E_AI) {
+  const fs = await import('fs');
+  const lastSent = () => JSON.parse(fs.readFileSync(process.env.AI_FAKE_LOG || '/tmp/fakeai/last.json', 'utf8'));
+
+  await test('AI keys are checked, saved without being shown again, and pick a writing model', async (newPage) => {
+    const page = await newPage();
+    await register(page);
+    await page.getByTestId('main-menu').click();
+    await page.getByTestId('open-ai-settings').click();
+    const google = page.getByTestId('ai-provider-google');
+    await google.getByLabel(/API key/).fill('wrong-key');
+    await google.getByRole('button', { name: 'Save' }).click();
+    await page.locator('.ai-settings .error').filter({ hasText: 'did not accept' }).waitFor();
+    await google.getByLabel(/API key/).fill('test-google-key');
+    await google.getByRole('button', { name: 'Save' }).click();
+    await google.getByText('Key saved, ends in -key').waitFor();
+    const options = await page.getByTestId('ai-writing-model').locator('option').allTextContents();
+    assert.deepEqual(options, ['Gemini 9.9 Pro', 'Gemini 9.9 Flash']);
+    assert.equal(await page.getByTestId('ai-writing-model').inputValue(), 'google:gemini-9.9-flash');
+    const status = await api(page, 'GET', '/ai.php?action=status');
+    assert.ok(!JSON.stringify(status.body).includes('test-google-key'), 'the key never comes back');
+  });
+
+  await test('Write with AI fills a list from the board brief and chosen panels, with undo', async (newPage) => {
+    const page = await newPage();
+    await register(page);
+    await api(page, 'POST', '/ai.php?action=save_key', { provider: 'google', key: 'test-google-key' });
+    await page.reload();
+    await saved(page);
+    await page.getByTestId('main-menu').click();
+    await page.getByRole('button', { name: 'Board settings' }).click();
+    await page.getByTestId('ai-brief').fill('Goal: run a half marathon in May.');
+    await page.getByRole('button', { name: 'Done' }).click();
+    const note = await addPanel(page, 'Note');
+    await note.locator('.panel-title').fill('Fitness notes');
+    await note.locator('.panel-title').press('Enter');
+    await note.locator('.ProseMirror').click();
+    await page.keyboard.type('Knee is sore after hills.');
+    await saved(page);
+    const list = await addPanel(page, 'List');
+    await addTodo(list, 'Old item');
+    await saved(page);
+    await list.getByLabel('Panel menu').click();
+    await page.getByRole('button', { name: 'Write with AI…' }).click();
+    const dlg = page.getByTestId('ai-generate');
+    await dlg.getByRole('button', { name: /Other panels on this board/ }).click();
+    await dlg.getByLabel('Fitness notes').check();
+    await dlg.getByTestId('ai-prompt').fill('A week of training');
+    await dlg.getByTestId('ai-run').click();
+    await dlg.getByTestId('ai-preview').getByText('Run 5k (brief seen)').waitFor();
+    const sent = lastSent();
+    const text = sent.contents[0].parts[0].text;
+    assert.ok(text.includes('half marathon') && text.includes('Knee is sore') && text.includes('Old item') && text.includes('A week of training'));
+    await dlg.getByTestId('ai-replace').click();
+    await list.getByText('Run 5k (brief seen)').waitFor();
+    await list.getByText('Rest <b>day</b>').waitFor(); // model text is shown as text, not HTML
+    assert.equal(await list.getByText('Old item').count(), 0);
+    await page.locator('.notice').getByText('Undo').click();
+    await list.getByText('Old item').waitFor();
+    await saved(page);
+    await page.reload();
+    await saved(page);
+    await page.locator('.panel').filter({ hasText: 'Old item' }).waitFor();
+  });
+
+  await test('Write with AI can put a Grok note in a new panel, cleaned of unsafe HTML', async (newPage) => {
+    const page = await newPage();
+    await register(page);
+    await api(page, 'POST', '/ai.php?action=save_key', { provider: 'xai', key: 'test-xai-key' });
+    await page.reload();
+    await saved(page);
+    const note = await addPanel(page, 'Note');
+    await note.getByLabel('Panel menu').click();
+    await page.getByRole('button', { name: 'Write with AI…' }).click();
+    const dlg = page.getByTestId('ai-generate');
+    await dlg.getByText(/grok-4\.3/).waitFor();
+    await dlg.getByTestId('ai-prompt').fill('Chapter one');
+    await dlg.getByTestId('ai-run').click();
+    await dlg.getByTestId('ai-preview').getByText('The storm came').waitFor();
+    assert.equal(lastSent().model, 'grok-4.3');
+    await dlg.getByTestId('ai-new').click();
+    const created = page.locator('.panel').filter({ hasText: 'The storm came' });
+    await created.waitFor();
+    assert.equal(await created.locator('.panel-title').inputValue(), 'Chapter draft');
+    assert.equal(await created.locator('h2').textContent(), 'Storm');
+    assert.equal(await page.locator('.panel script, .panel img').count(), 0);
+    await saved(page);
+    const board = await boardJson(page);
+    const items = board.items || board.panels || [];
+    assert.ok(items.some((p) => p.type === 'note' && JSON.stringify(p.doc).includes('The storm came')));
+  });
+}
+
 await browser.close();
 const failed = results.filter(([, ok]) => !ok).length;
 console.log(`\n${results.length} tests, ${failed} failed`);

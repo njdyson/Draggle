@@ -17,6 +17,8 @@ import { EncryptDialog, EncryptedOverlay, removeEncryption, usePanelView } from 
 import { pickImage, uploadImage } from '../upload';
 import { safeUrl } from '../html';
 import { Icon } from './Icon';
+import { openAiGenerate } from './AiDialogs';
+import { aiKindOf, useAi } from '../ai';
 
 const SNAP = 8; // screen pixels
 const GAP = 10; // board pixels between snapped panels
@@ -365,6 +367,7 @@ function PanelMenu({
   const boards = useApp((s) => s.boards);
   const currentBoard = useApp((s) => s.board.boardId);
   const [moveOpen, setMoveOpen] = useState(false);
+  const aiOn = useAi((s) => !!s.status?.configured);
   useEffect(() => {
     const onDown = (e: PointerEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) close();
@@ -391,6 +394,7 @@ function PanelMenu({
       {open && item('Copy as text', () => void navigator.clipboard?.writeText(panelText(panel)))}
       {edit && (
         <>
+          {aiOn && open && !panel.contentLocked && aiKindOf(panel) && item('Write with AI…', () => openAiGenerate(panel.id))}
           {item('Duplicate', () =>
             dispatch({
               type: 'create_panel',

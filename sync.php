@@ -626,10 +626,13 @@ function syncApplyOp(array &$data, array $op, array &$ctx)
                 $did = true;
             }
             if (isset($op['settings']) && is_array($op['settings'])) {
-                $allowed = ['backgroundMode', 'background', 'backgroundColor', 'opacity', 'fontSize', 'showTitle', 'theme', 'isPublic', 'isDefault'];
+                $allowed = ['backgroundMode', 'background', 'backgroundColor', 'opacity', 'fontSize', 'showTitle', 'theme', 'isPublic', 'isDefault', 'aiBrief'];
                 foreach ($op['settings'] as $k => $v) {
                     if (!in_array($k, $allowed, true) || is_array($v)) {
                         continue;
+                    }
+                    if ($k === 'aiBrief') {
+                        $v = mb_substr((string) $v, 0, 20000); // the board brief sent with AI requests
                     }
                     if (($k === 'isPublic' || $k === 'isDefault') && !$ctx['access']['owner']) {
                         continue;

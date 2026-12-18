@@ -8,6 +8,8 @@ import { Toolbar } from './ui/Toolbar';
 import { Notices } from './ui/Notices';
 import { api } from './api';
 import { convertStrays } from './upgrade';
+import { AiHost } from './ui/AiDialogs';
+import { useAi } from './ai';
 
 function useNarrow() {
   const q = '(max-width: 800px)';
@@ -34,6 +36,7 @@ export function App() {
 
   useEffect(() => {
     if (!me) return;
+    void useAi.getState().load();
     (async () => {
       let boards = await refreshBoards().catch(() => []);
       if (!boards.length) {
@@ -83,6 +86,7 @@ export function App() {
     <div className={`app ${narrow ? 'narrow' : ''}`}>
       {!(narrow && mobileOpenId && local.panels[mobileOpenId]) && <Toolbar board={local} mobile={narrow} />}
       {narrow ? <MobileList board={local} edit={edit} /> : <Canvas board={local} edit={edit} />}
+      <AiHost board={local} />
       <Notices />
     </div>
   );

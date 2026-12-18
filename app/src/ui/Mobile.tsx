@@ -11,6 +11,8 @@ import { addPanelAt } from './Canvas';
 import { isEncrypted } from '../crypto';
 import { EncryptedOverlay, usePanelView } from './Encrypted';
 import { Icon, type IconName } from './Icon';
+import { openAiGenerate } from './AiDialogs';
+import { aiKindOf, useAi } from '../ai';
 
 export { Icon };
 
@@ -201,6 +203,7 @@ function MobilePanel({ panel, board, edit, onBack }: { panel: Panel; board: Boar
   const todos = view && Array.isArray(view.todos) ? view.todos : null;
   const checks = view && todos && todos.length > 0 && listStyleOf(view) === 'checklist';
   const doneCount = todos ? todos.filter((t) => t.checked).length : 0;
+  const aiOn = useAi((s) => !!s.status?.configured);
   return (
     <div className="mobile-panel" data-type={panel.type}>
       <div className="mobile-panel-head">
@@ -208,6 +211,11 @@ function MobilePanel({ panel, board, edit, onBack }: { panel: Panel; board: Boar
           <Icon name="back" />
           <span>{board.title || 'Board'}</span>
         </button>
+        {aiOn && edit && view && !panel.contentLocked && aiKindOf(view) && (
+          <button className="m-ai" onClick={() => openAiGenerate(panel.id)} aria-label="Write with AI">
+            ✨ AI
+          </button>
+        )}
         <SyncBadge />
       </div>
       <div className="mobile-panel-body">
