@@ -18,6 +18,7 @@ import { pickImage, uploadImage } from '../upload';
 import { safeUrl } from '../html';
 import { Icon } from './Icon';
 import { openAiGenerate } from './AiDialogs';
+import { widgetMenu } from './Widget';
 import { aiTargetOf, useAi } from '../ai';
 
 const SNAP = 8; // screen pixels
@@ -394,7 +395,12 @@ function PanelMenu({
       {open && item('Copy as text', () => void navigator.clipboard?.writeText(panelText(panel)))}
       {edit && (
         <>
-          {aiOn && open && !panel.contentLocked && aiTargetOf(panel) && item(panel.type === 'image' ? 'Generate image with AI…' : 'Write with AI…', () => openAiGenerate(panel.id))}
+          {aiOn && open && !panel.contentLocked && aiTargetOf(panel) &&
+            item(
+              panel.type === 'image' ? 'Generate image with AI…' : panel.type === 'widget' ? (panel.widgetHtml ? 'Change widget with AI…' : 'Build widget with AI…') : 'Write with AI…',
+              () => openAiGenerate(panel.id),
+            )}
+          {open && panel.type === 'widget' && !panel.contentLocked && <WidgetMenuItems panel={panel} update={update} item={item} />}
           {item('Duplicate', () =>
             dispatch({
               type: 'create_panel',
@@ -570,6 +576,18 @@ function AreaMenuItems({ panel, board, update, item }: { panel: Panel; board: Bo
       {panel.url && item('Remove image', () => update({ url: '' }))}
       {areas.length > 1 && z < Math.max(...zs) && item('Bring forward (above other areas)', () => dispatch({ type: 'update_layout', panelId: panel.id, layout: { zIndex: Math.max(...zs) + 1 } }))}
       {areas.length > 1 && z > Math.min(...zs) && item('Send back (behind other areas)', () => dispatch({ type: 'update_layout', panelId: panel.id, layout: { zIndex: Math.min(...zs) - 1 } }))}
+    </>
+  );
+}
+
+function WidgetMenuItems({ panel, update, item }: { panel: Panel; update: (f: Partial<Panel>) => void; item: (label: string, run: () => void) => ReactNode }) {
+  const m = widgetMenu(panel, update);
+  return (
+    <>
+      {item('Linked data…', m.linkData)}
+      {item(panel.widgetHtml ? 'Edit widget HTML…' : 'Paste widget HTML…', m.editHtml)}
+      {m.exportFile && item('Export widget (.html)', m.exportFile)}
+      {m.resetData && item('Clear widget data', m.resetData)}
     </>
   );
 }

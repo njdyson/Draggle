@@ -15,6 +15,25 @@ function content(schemaProps, userText, system = '') {
   if (JSON.stringify(schemaProps).includes('question')) return { title: 'FAQ', items: [{ question: 'Why?', answer: `Because${brief}` }, { question: 'How?', answer: 'Like this' }] };
   return { title: 'Plan', items: [{ text: `Run 5k${brief}`, description: `${ctx} context` }, { text: 'Rest <b>day</b>', description: '' }] };
 }
+
+const WIDGET = (title) => `<!DOCTYPE html><html lang="en"><head><title>${title}</title><style>button{font-size:16px}</style></head><body>
+<button id="b">Count: <span id="n">0</span></button><div id="net">net: pending</div><div id="par">parent: ?</div><div id="th"></div><div id="ed"></div>
+<script>
+var d = draggle.data || { count: 0 };
+function show() { document.getElementById('n').textContent = d.count; document.getElementById('ed').textContent = 'edit:' + draggle.edit; }
+show();
+document.getElementById('th').textContent = 'theme:' + draggle.theme.mode;
+document.getElementById('b').onclick = function () { d = { count: (d.count || 0) + 1 }; show(); draggle.save(d); };
+draggle.onData(function (v) { d = v || { count: 0 }; show(); });
+try { parent.document.body.innerHTML; document.getElementById('par').textContent = 'parent: open'; } catch (e) { document.getElementById('par').textContent = 'parent: blocked'; }
+try { localStorage.setItem('x', '1'); } catch (e) {}
+fetch('http://127.0.0.1:8098/beacon').then(function () { document.getElementById('net').textContent = 'net: open'; }).catch(function () { document.getElementById('net').textContent = 'net: blocked'; });
+</script></body></html>`;
+const widgetReply = (userText) => {
+  const title = userText.includes('<current_widget>') ? 'Click counter v2' : 'Click counter';
+  return 'Here is your widget:\n```html\n' + WIDGET(title) + '\n```\nEnjoy!';
+};
+const WIDGET_DELAY = Number(process.env.FAKE_WIDGET_DELAY || 0);
 http.createServer((req, res) => {
   let body = '';
   req.on('data', (d) => (body += d));
@@ -33,6 +52,9 @@ http.createServer((req, res) => {
         const edit = b.contents[0].parts.some((p) => p.inlineData);
         return reply(res, 200, { candidates: [{ content: { parts: [{ text: edit ? 'Edited' : 'Here you go' }, { inlineData: { mimeType: 'image/png', data: PNG } }] } }], usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 1290 } });
       }
+      if (/You build widgets/.test(b.systemInstruction.parts[0].text)) {
+        return setTimeout(() => reply(res, 200, { candidates: [{ content: { parts: [{ text: widgetReply(b.contents[0].parts[0].text) }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 900, candidatesTokenCount: 700 } }), WIDGET_DELAY);
+      }
       const out = content(b.generationConfig.responseSchema.properties, b.contents[0].parts[0].text, b.systemInstruction.parts[0].text);
       return reply(res, 200, { candidates: [{ content: { parts: [{ text: JSON.stringify(out) }] } }], usageMetadata: { promptTokenCount: 120, candidatesTokenCount: 40 } });
     }
@@ -41,9 +63,13 @@ http.createServer((req, res) => {
       if (url === '/xai/models') return reply(res, 200, { data: [{ id: 'grok-4.3' }, { id: 'grok-4.7' }, { id: 'grok-imagine-image' }] });
       const b = JSON.parse(body);
       if (url === '/xai/images/generations' || url === '/xai/images/edits') return reply(res, 200, { data: [{ b64_json: PNG, mime_type: 'image/png' }], usage: { cost_in_usd_ticks: 1 } });
+      if (/You build widgets/.test(b.messages[0].content)) {
+        return setTimeout(() => reply(res, 200, { choices: [{ message: { content: widgetReply(b.messages[1].content) }, finish_reason: 'stop' }], usage: { prompt_tokens: 800, completion_tokens: 600 } }), WIDGET_DELAY);
+      }
       const out = content(b.response_format.json_schema.schema.properties, b.messages[1].content, b.messages[0].content);
       return reply(res, 200, { choices: [{ message: { content: '```json\n' + JSON.stringify(out) + '\n```' } }], usage: { prompt_tokens: 99, completion_tokens: 33 } });
     }
+    if (url === '/beacon') return reply(res, 200, { ok: true });
     reply(res, 404, {});
   });
 }).listen(8098);

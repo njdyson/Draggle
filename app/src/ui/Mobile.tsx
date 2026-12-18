@@ -195,7 +195,7 @@ function searchText(p: Panel): string {
 
 function iconFor(type: string, p?: Panel): IconName {
   if (type === 'checklist' || type === 'process' || type === 'list') return 'list';
-  if (['note', 'shelf', 'table', 'links', 'image', 'video', 'qna', 'area'].includes(type)) return type as IconName;
+  if (['note', 'shelf', 'table', 'links', 'image', 'video', 'qna', 'area', 'widget'].includes(type)) return type as IconName;
   return p?.todos ? 'list' : 'note';
 }
 

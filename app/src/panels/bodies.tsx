@@ -5,6 +5,7 @@ import { useAi } from '../ai';
 import { openAiGenerate } from '../ui/AiDialogs';
 import type { BoardData, LinkItem, Panel, QA, Step, Subtask, Todo } from '../types';
 import VideoBody from './VideoBody';
+import { WidgetBody } from '../ui/Widget';
 import { Editable } from '../ui/Editable';
 import { clean, escapeText, safeUrl } from '../html';
 import { boardFormat, FORMAT, isoDate, type ListStyle } from '../format2';
@@ -654,6 +655,7 @@ export const BODIES: Record<string, (p: BodyProps) => JSX.Element> = {
   links: LinksBody,
   image: ImageBody,
   video: VideoBody,
+  widget: WidgetBody,
 };
 
 // Picks the body for a panel by its shape, so old and format 2 panels can
@@ -674,6 +676,7 @@ export const PANEL_TYPES: { type: string; label: string }[] = [
   { type: 'image', label: 'Image' },
   { type: 'video', label: 'Video' },
   { type: 'qna', label: 'Q&A' },
+  { type: 'widget', label: 'Widget' },
   { type: 'shelf', label: 'Shelf' },
   { type: 'area', label: 'Area' },
 ];
@@ -687,6 +690,7 @@ export const PANEL_TYPES_V2: { type: string; label: string }[] = [
   { type: 'image', label: 'Image' },
   { type: 'video', label: 'Video' },
   { type: 'qna', label: 'Q&A' },
+  { type: 'widget', label: 'Widget' },
   { type: 'shelf', label: 'Shelf' },
   { type: 'area', label: 'Area' },
 ];
@@ -737,6 +741,8 @@ export function blankPanel(type: string): Panel {
       return { ...base, url: '', caption: '', hideUrl: false, hideCaption: false };
     case 'video':
       return { ...base, videos: [], caption: '', hideCaption: false };
+    case 'widget':
+      return { ...base, widgetHtml: '', widgetData: null };
     case 'shelf':
       return { ...base, items: [] };
     case 'area':

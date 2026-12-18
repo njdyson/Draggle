@@ -55,6 +55,9 @@ export type Panel = {
   hideUrl?: boolean;
   hideCaption?: boolean;
   fit?: 'cover' | 'contain'; // Area panels: how the image fills the area
+  widgetHtml?: string; // Widget panels: one self-contained HTML file
+  widgetData?: unknown; // Widget panels: JSON the widget saves through the bridge
+  widgetSources?: string[]; // Widget panels: ids of tables and lists it reads live
   items?: ShelfEntry[];
   // sync metadata
   _rev?: number;
