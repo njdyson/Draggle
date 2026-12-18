@@ -7,7 +7,8 @@ import { MobileList } from './ui/Mobile';
 import { Toolbar } from './ui/Toolbar';
 import { Notices } from './ui/Notices';
 import { api } from './api';
-import { convertStrays } from './upgrade';
+import { convertStrays, upgradeOnFirstOpen } from './upgrade';
+import { toast } from './ui/Notices';
 
 function useNarrow() {
   const q = '(max-width: 800px)';
@@ -40,6 +41,8 @@ export function App() {
         if (!res) return setNoBoards(true);
         boards = await refreshBoards();
       }
+      const upgraded = await upgradeOnFirstOpen(me.userId).catch(() => null);
+      if (upgraded && /Upgraded [1-9]/.test(upgraded.message)) toast(`${upgraded.message} Use "Undo upgrade" in a board's menu to put one back.`);
       const id = initialBoardId(boards);
       if (id) await openBoard(id);
     })();

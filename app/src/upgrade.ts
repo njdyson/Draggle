@@ -57,7 +57,7 @@ export async function upgradeAllBoards(): Promise<UpgradeResult> {
   const failed: string[] = [];
   for (const b of boards) {
     if (pending.has(b.id)) {
-      skipped++;
+      failed.push(`${b.title || 'Untitled'} (has unsaved changes)`);
       continue;
     }
     try {
@@ -99,4 +99,15 @@ export function convertStrays(board: BoardData | null, boardId: string | null, e
     const fields = upgradeFields(p, upgradePanel(p));
     if (fields) dispatch({ type: 'update_content', panelId: id, baseRev: 0, fields });
   }
+}
+
+// The first time someone opens the app after the switch-over, every board
+// they own is upgraded (each keeps a snapshot, so "Undo upgrade" works per
+// board). Remembered per account on this device.
+export async function upgradeOnFirstOpen(userId: string): Promise<UpgradeResult | null> {
+  const key = `draggle.upgradedAll.${userId}`;
+  if (localStorage.getItem(key)) return null;
+  const r = await upgradeAllBoards();
+  if (r.ok) localStorage.setItem(key, new Date().toISOString());
+  return r;
 }

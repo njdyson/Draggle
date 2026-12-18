@@ -14,7 +14,7 @@ const { chromium } = require('playwright');
 
 const BASE = (process.env.BASE_URL || 'http://127.0.0.1:8099').replace(/\/$/, '');
 if (/draggle\.app/.test(BASE)) throw new Error('Refusing to run against the live site');
-const APP = `${BASE}/next/`;
+const APP = `${BASE}/`;
 
 const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
 const results = [];
@@ -96,7 +96,7 @@ console.log(`End-to-end tests against ${BASE}`);
 await test('edits save and survive a reload', async (newPage) => {
   const page = await newPage();
   await register(page);
-  const list = await addPanel(page, 'Checklist');
+  const list = await addPanel(page, 'List');
   await addTodo(list, 'Buy milk');
   await addTodo(list, 'Call Sam');
   await list.locator('input[type=checkbox]').first().check();
@@ -108,7 +108,7 @@ await test('edits save and survive a reload', async (newPage) => {
   await page.reload();
   await page.getByText('Call Sam').waitFor();
   await page.getByText('Hello from the new app').waitFor();
-  assert.equal(await page.locator('.panel-checklist input[type=checkbox]').first().isChecked(), true);
+  assert.equal(await page.locator('.panel input[type=checkbox]').first().isChecked(), true);
 });
 
 await test('reloading straight after typing keeps the text', async (newPage) => {
@@ -122,7 +122,7 @@ await test('reloading straight after typing keeps the text', async (newPage) => 
   await page.getByText('Typed then reloaded at once').waitFor({ timeout: 8000 });
   await saved(page);
   const data = await boardJson(page);
-  assert.match(data.items[0].content, /Typed then reloaded at once/);
+  assert.match(JSON.stringify(data.items[0].doc), /Typed then reloaded at once/);
 });
 
 await test('dragging and resizing a panel saves its layout', async (newPage) => {
@@ -152,13 +152,13 @@ await test('dragging and resizing a panel saves its layout', async (newPage) => 
 await test('two devices see each other’s changes', async (newPage) => {
   const a = await newPage();
   const email = await register(a);
-  const list = await addPanel(a, 'Checklist');
+  const list = await addPanel(a, 'List');
   await addTodo(list, 'From desktop');
   await saved(a);
   const b = await newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   await login(b, email);
   await b.getByTestId('mobile-list').waitFor();
-  await b.getByText('Checklist').first().click();
+  await b.locator('.mobile-item').first().click();
   await b.getByText('From desktop').waitFor();
   await addTodo(b.locator('.mobile-panel'), 'From phone');
   await saved(b);
@@ -196,7 +196,7 @@ await test('an idle tab never saves', async (newPage) => {
 await test('edits made offline are kept and sent when back online', async (newPage) => {
   const page = await newPage();
   await register(page);
-  const list = await addPanel(page, 'Checklist');
+  const list = await addPanel(page, 'List');
   await saved(page);
   await page.context().setOffline(true);
   await addTodo(list, 'Written offline');
@@ -213,7 +213,7 @@ await test('edits made offline are kept and sent when back online', async (newPa
 await test('switching boards mid-edit loses nothing', async (newPage) => {
   const page = await newPage();
   await register(page);
-  const list = await addPanel(page, 'Checklist');
+  const list = await addPanel(page, 'List');
   await saved(page);
   const firstUrl = page.url();
   page.once('dialog', (d) => d.accept('Second board'));
@@ -291,14 +291,18 @@ await test('shelf items saved by the old app can be put back on the board', asyn
   await saved(page);
   await page.getByTitle('Put on the board').click();
   await page.getByText('Done item').waitFor();
-  assert.equal(await page.locator('.panel-checklist input[type=checkbox]').first().isChecked(), true);
+  assert.equal(await page.locator('.panel input[type=checkbox]').first().isChecked(), true);
   await saved(page);
 });
 
 await test('a save from the old app makes the new app reload the board', async (newPage) => {
   const page = await newPage();
   await register(page);
-  await addPanel(page, 'Note');
+  // Only boards not yet upgraded can still be saved by the old app.
+  const created = await api(page, 'POST', '/board.php', { boardTitle: 'Old format', settings: {}, items: [] });
+  await page.goto(`${APP}?board=${created.body.boardId}`);
+  await saved(page);
+  await addPanel(page, 'Checklist');
   await saved(page);
   await page.evaluate(async () => {
     const id = new URL(location.href).searchParams.get('board');
@@ -342,7 +346,7 @@ await test('zoom, fit and edge markers reach panels off screen', async (newPage)
 await test('public boards are view-only for other people', async (newPage) => {
   const owner = await newPage();
   await register(owner);
-  const list = await addPanel(owner, 'Checklist');
+  const list = await addPanel(owner, 'List');
   await addTodo(list, 'Owner item');
   await saved(owner);
   const boardUrl = owner.url();
@@ -362,7 +366,7 @@ await test('public boards are view-only for other people', async (newPage) => {
 await test('archive a panel, then restore it from the archive', async (newPage) => {
   const page = await newPage();
   await register(page);
-  const list = await addPanel(page, 'Checklist');
+  const list = await addPanel(page, 'List');
   await addTodo(list, 'Keep me safe');
   await saved(page);
   page.on('dialog', (d) => d.accept());
@@ -380,13 +384,13 @@ await test('archive a panel, then restore it from the archive', async (newPage) 
   await saved(page);
   await page.getByText('Keep me safe').waitFor();
   const data = await boardJson(page);
-  assert.equal((data.items || []).filter((p) => p.type === 'checklist').length, 1);
+  assert.equal((data.items || []).filter((p) => p.type === 'list').length, 1);
 });
 
 await test('save a panel as a template and add it again', async (newPage) => {
   const page = await newPage();
   await register(page);
-  const list = await addPanel(page, 'Checklist');
+  const list = await addPanel(page, 'List');
   await addTodo(list, 'Template item');
   await saved(page);
   page.on('dialog', (d) => (d.type() === 'prompt' ? d.accept('My template') : d.accept()));
@@ -399,7 +403,7 @@ await test('save a panel as a template and add it again', async (newPage) => {
   await saved(page);
   assert.equal(await page.getByText('Template item').count(), 2);
   const data = await boardJson(page);
-  const lists = (data.items || []).filter((p) => p.type === 'checklist');
+  const lists = (data.items || []).filter((p) => p.type === 'list');
   assert.equal(lists.length, 2);
   assert.notEqual(lists[0].todos[0].id, lists[1].todos[0].id);
 });
@@ -407,7 +411,7 @@ await test('save a panel as a template and add it again', async (newPage) => {
 await test('search finds panels on this board and other boards', async (newPage) => {
   const page = await newPage();
   await register(page);
-  const list = await addPanel(page, 'Checklist');
+  const list = await addPanel(page, 'List');
   await addTodo(list, 'Needle on first board');
   await saved(page);
   page.on('dialog', (d) => (d.type() === 'prompt' ? d.accept('Second board') : d.accept()));
@@ -584,6 +588,25 @@ await test('on an upgraded board, a panel restored from the archive is converted
   const p = data.items.find((x) => x.id === 'c9');
   assert.equal(p.type, 'list');
   assert.equal(p.style, 'checklist');
+});
+
+await test('the first open after the switch-over upgrades every board you own', async (newPage) => {
+  const page = await newPage();
+  await register(page);
+  const old = await api(page, 'POST', '/board.php', { boardTitle: 'Old', settings: {}, items: [{ id: 'p7', type: 'process', title: 'Steps', steps: [{ id: 's', text: 'Only step', time: '1h' }], layoutDesktop: { left: 10, top: 10, width: 300, height: 200, zIndex: 1 } }] });
+  // As if this device had never opened the new app.
+  await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('draggle.upgradedAll.')).forEach((k) => localStorage.removeItem(k)));
+  await page.goto(`${APP}?board=${old.body.boardId}`);
+  await page.getByText(/Upgraded 1 board/).waitFor();
+  await saved(page);
+  await page.getByText('Only step').waitFor();
+  const data = await boardJson(page);
+  assert.equal(data.settings.format, 2);
+  assert.equal(data.items[0].style, 'process');
+  // It only happens once.
+  await page.reload();
+  await saved(page);
+  assert.equal(await page.getByText(/Upgraded \d+ board/).count(), 0);
 });
 
 await browser.close();

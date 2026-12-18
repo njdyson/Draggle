@@ -176,6 +176,7 @@ export function PanelFrame({ panel, board, edit, opacity }: Props) {
         zIndex: temp ? 100000 : shown.zIndex,
         backgroundColor: bg,
         opacity: panel.type === 'image' ? 1 : opacity,
+        ...(bg ? { ['--row-bg' as string]: bg } : {}),
       }}
       onPointerDownCapture={(e) => {
         if (e.button === 0 && !(e.target as HTMLElement).closest('.panel-menu')) bringToFront();

@@ -26,7 +26,6 @@ export function Login() {
         }}
       >
         <h1>Draggle</h1>
-        <p className="login-sub">New version preview</p>
         <input type="email" placeholder="Email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
         <input
           type="password"

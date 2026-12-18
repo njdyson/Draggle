@@ -295,9 +295,10 @@ select {
 }
 .grip {
   color: var(--muted);
-  font-size: 12px;
-  letter-spacing: -2px;
-  padding: 4px 6px;
+  font-size: 16px;
+  line-height: 1;
+  letter-spacing: -3px;
+  padding: 6px 10px 6px 6px;
   margin: -4px 0 -4px -4px;
   user-select: none;
   cursor: grab;
@@ -403,12 +404,26 @@ select {
   background: rgba(127, 127, 127, 0.08);
   border-radius: 4px;
 }
+/* Row buttons float over the right end of the row on hover, so they never
+   push columns such as a step's time out of line. */
+.todo-row,
+.step-head,
+.subtasks li,
+.qa-q,
+.link-list li {
+  position: relative;
+}
 .row-actions {
-  margin-left: auto;
+  position: absolute;
+  right: 0;
+  top: 0;
   display: inline-flex;
   opacity: 0;
+  pointer-events: none;
   transition: opacity 0.1s;
-  flex: none;
+  background: var(--row-bg, var(--panel));
+  border-radius: 4px;
+  box-shadow: -6px 0 6px var(--row-bg, var(--panel));
 }
 .row-actions button {
   padding: 0 6px;
@@ -418,6 +433,7 @@ li:hover > .row-actions,
 li:hover > div > .row-actions,
 .row-actions.always {
   opacity: 1;
+  pointer-events: auto;
 }
 .add-input {
   width: 100%;
@@ -856,6 +872,11 @@ li:hover > div > .row-actions,
 }
 .narrow .row-actions {
   opacity: 1;
+  pointer-events: auto;
+  position: static;
+  margin-left: auto;
+  background: none;
+  box-shadow: none;
 }
 
 /* Search, archive, share and template dialogs */
