@@ -11,7 +11,7 @@ export function useAiContext(
   board: BoardData,
   panel: Panel,
   panelText: (p: Panel) => string,
-  opts: { current?: boolean; shelves?: boolean; briefDefault?: boolean; extraChars?: number; job?: 'writing' | 'image' } = {},
+  opts: { current?: boolean; shelves?: boolean; briefDefault?: boolean; extraChars?: number; job?: 'writing' | 'image' | 'widget' } = {},
 ) {
   const status = useAi((s) => s.status);
   const brief = (board.settings.aiBrief || '').trim();

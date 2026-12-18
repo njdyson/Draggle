@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useAiContext } from './AiContext';
 import { AiImageDialog } from './AiImage';
+import { useWidgetUi, WidgetAiDialog, WidgetCodeDialog } from './Widget';
 import {
   aiApi,
   aiKindOf,
@@ -33,6 +34,9 @@ export const openAiSettings = () => useAiUi.setState({ generateFor: null, settin
 export function AiHost({ board }: { board: BoardData }) {
   const { generateFor, settings } = useAiUi();
   const panel = generateFor ? board.panels[generateFor] : null;
+  const codeFor = useWidgetUi((s) => s.codeFor);
+  const codePanel = codeFor ? board.panels[codeFor] : null;
+  if (codePanel) return <WidgetCodeHost key={codePanel.id} panel={codePanel} />;
   if (settings) return <AiSettingsDialog close={() => useAiUi.setState({ settings: false })} />;
   if (panel) return <AiGenerateHost key={panel.id} panel={panel} board={board} />;
   return null;
@@ -41,6 +45,7 @@ export function AiHost({ board }: { board: BoardData }) {
 function AiGenerateHost({ panel, board }: { panel: Panel; board: BoardData }) {
   const pv = usePanelView(panel);
   const view = pv.view;
+  if (view?.type === 'widget') return <WidgetAiDialog panel={view} board={board} update={pv.update} close={() => useAiUi.setState({ generateFor: null })} />;
   if (view?.type === 'image') return <AiImageDialog panel={view} board={board} update={pv.update} close={() => useAiUi.setState({ generateFor: null })} />;
   const kind = view ? aiKindOf(view) : null;
   if (!view || !kind) return null;
@@ -55,6 +60,12 @@ function AiGenerateHost({ panel, board }: { panel: Panel; board: BoardData }) {
       close={() => useAiUi.setState({ generateFor: null })}
     />
   );
+}
+
+function WidgetCodeHost({ panel }: { panel: Panel }) {
+  const pv = usePanelView(panel);
+  if (!pv.view) return null;
+  return <WidgetCodeDialog panel={pv.view} update={pv.update} close={() => useWidgetUi.setState({ codeFor: null })} />;
 }
 
 const KEY_HELP: Record<AiProvider, { url: string; where: string }> = {
@@ -215,6 +226,35 @@ export function AiSettingsDialog({ close }: { close: () => void }) {
               </select>
             </label>
             <p className="muted small">Used for Generate image in image panels. Each image is billed by the provider, usually a few pence.</p>
+            <label>
+              Widget model
+              <select
+                value={status.widget || ''}
+                disabled={!hasKey(status) || busy !== null}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  void run('model', async () => set(await aiApi.saveSettings({ widget: v })));
+                }}
+                data-testid="ai-widget-model"
+              >
+                {!hasKey(status) && <option value="">Add a key first</option>}
+                {providers
+                  .filter((p) => status.providers[p]?.set)
+                  .map((p) => (
+                    <optgroup key={p} label={status.providers[p]!.label}>
+                      {status.providers[p]!.models.map((m) => (
+                        <option key={m.id} value={`${p}:${m.id}`}>
+                          {m.label}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+              </select>
+            </label>
+            <p className="muted small">
+              Used to build and change widgets, which are small programs, so stronger coding models do better here. A build must finish within about two minutes on this
+              server, so very slow models may time out.
+            </p>
           </>
         )}
         {error && <div className="error">{error}</div>}
