@@ -1685,6 +1685,14 @@ li:has(.editable:focus) > .todo-row > .row-actions,
 .notice {
   border-radius: 12px;
   padding: 10px 14px;
+/* Encrypted panels */
+.dialog .warn {
+  color: var(--danger);
+}
+.dialog input[type='password'] {
+  display: block;
+  width: 100%;
+  margin: 6px 0;
 }
 .menu-label.menu-email {
   text-transform: none;

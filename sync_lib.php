@@ -210,7 +210,7 @@ function syncPanelSearchText(array $panel)
 {
     $parts = [];
     array_walk_recursive($panel, function ($v, $k) use (&$parts) {
-        if (!is_string($v) || $v === '' || (is_string($k) && ($k === '' || $k[0] === '_' || in_array($k, ['id', 'type', 'url', 'panelBg', 'listStyle', 'style', 'lastShelfId', 'html', 'marks', 'attrs', 'href', 'target', 'rel', 'class'], true)))) {
+        if (!is_string($v) || $v === '' || (is_string($k) && ($k === '' || $k[0] === '_' || in_array($k, ['id', 'type', 'url', 'panelBg', 'listStyle', 'style', 'lastShelfId', 'enc', 'html', 'marks', 'attrs', 'href', 'target', 'rel', 'class'], true)))) {
             return;
         }
         $text = trim(preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags($v), ENT_QUOTES | ENT_HTML5, 'UTF-8')));

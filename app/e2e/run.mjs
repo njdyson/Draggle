@@ -20,6 +20,7 @@ const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePa
 const results = [];
 
 async function test(name, fn) {
+  if (process.env.E2E_ONLY && !name.includes(process.env.E2E_ONLY)) return;
   const contexts = [];
   const newPage = async (opts = {}) => {
     const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 }, ...opts });
@@ -621,6 +622,124 @@ await test('an old-style panel restored from the archive is converted', async (n
   const p = data.items.find((x) => x.id === 'c9');
   assert.equal(p.type, 'list');
   assert.equal(p.style, 'checklist');
+});
+
+await test('an encrypted panel is stored as ciphertext and needs the passphrase after a reload', async (newPage) => {
+  const page = await newPage();
+  const email = await register(page);
+  const list = await addPanel(page, 'List');
+  await addTodo(list, 'Top secret item');
+  await saved(page);
+  await list.getByLabel('Panel menu').click();
+  await page.getByRole('button', { name: 'Encrypt contents…' }).click();
+  await page.getByLabel('New passphrase').fill('horse battery');
+  await page.getByLabel('Repeat passphrase').fill('horse battery');
+  await page.getByRole('button', { name: 'Encrypt', exact: true }).click();
+  await page.getByText(/Encrypted "/).waitFor();
+  // Still readable and editable in this tab.
+  await page.getByText('Top secret item').waitFor();
+  await addTodo(list, 'Second secret');
+  await page.getByText('Second secret').waitFor();
+  await saved(page);
+  await page.waitForTimeout(300);
+  await saved(page);
+  let data = await boardJson(page);
+  let json = JSON.stringify(data.items[0]);
+  assert.ok(data.items[0].enc?.ct, 'panel has ciphertext');
+  assert.ok(!/secret/i.test(json), 'no plaintext on the server');
+  assert.equal(data.items[0].todos, undefined);
+
+  // After a reload the content is locked.
+  await page.reload();
+  await saved(page);
+  await page.getByTestId('encrypted-overlay').waitFor();
+  assert.equal(await page.getByText('Top secret item').count(), 0);
+  await page.getByLabel('Passphrase').fill('wrong passphrase');
+  await page.getByRole('button', { name: 'Unlock' }).click();
+  await page.getByText('Wrong passphrase').waitFor();
+  await page.getByLabel('Passphrase').fill('horse battery');
+  await page.getByRole('button', { name: 'Unlock' }).click();
+  await page.getByText('Second secret').waitFor();
+  await page.getByText('Top secret item').waitFor();
+
+  // Edits after unlocking stay encrypted, and other devices see them once unlocked.
+  await page.locator('.panel').first().locator('input[type=checkbox]').first().check();
+  await saved(page);
+  await page.waitForTimeout(300);
+  await saved(page);
+  data = await boardJson(page);
+  json = JSON.stringify(data.items[0]);
+  assert.ok(!/secret/i.test(json));
+  const other = await newPage();
+  await login(other, email);
+  await other.getByTestId('encrypted-overlay').waitFor();
+  await other.getByLabel('Passphrase').fill('horse battery');
+  await other.getByRole('button', { name: 'Unlock' }).click();
+  await other.getByText('Second secret').waitFor();
+  assert.equal(await other.locator('.panel input[type=checkbox]').first().isChecked(), true);
+
+  // Removing encryption puts the content back in the clear, and a second
+  // panel uses the same passphrase without asking again.
+  await other.locator('.panel', { hasText: 'Second secret' }).getByLabel('Panel menu').click();
+  other.once('dialog', (d) => d.accept());
+  await other.getByRole('button', { name: 'Remove encryption' }).click();
+  await other.getByText('Encryption removed.').waitFor();
+  const note = await addPanel(other, 'Note');
+  await note.getByLabel('Panel menu').click();
+  await other.getByRole('button', { name: 'Encrypt contents…' }).click();
+  await other.getByText('already unlocked').waitFor();
+  await other.getByRole('button', { name: 'Encrypt', exact: true }).click();
+  await other.getByText(/Encrypted "/).first().waitFor();
+  await saved(other);
+  await other.waitForTimeout(300);
+  await saved(other);
+  data = await boardJson(other);
+  const list2 = data.items.find((x) => x.type === 'list');
+  const note2 = data.items.find((x) => x.type === 'note');
+  assert.equal(list2.enc, undefined);
+  assert.equal(list2.todos.length, 2);
+  assert.ok(note2.enc?.ct);
+});
+
+await test('typing in an encrypted note then reloading at once keeps the text', async (newPage) => {
+  const page = await newPage();
+  await register(page);
+  const note = await addPanel(page, 'Note');
+  await saved(page);
+  await note.getByLabel('Panel menu').click();
+  await page.getByRole('button', { name: 'Encrypt contents…' }).click();
+  await page.getByLabel('New passphrase').fill('horse battery');
+  await page.getByLabel('Repeat passphrase').fill('horse battery');
+  await page.getByRole('button', { name: 'Encrypt', exact: true }).click();
+  await saved(page);
+  await note.locator('.note-text').click();
+  await page.keyboard.type('Encrypted then reloaded');
+  await page.reload();
+  await saved(page);
+  await page.getByLabel('Passphrase').fill('horse battery');
+  await page.getByRole('button', { name: 'Unlock' }).click();
+  await page.getByText('Encrypted then reloaded').waitFor({ timeout: 8000 });
+});
+
+await test('an encrypted panel on a phone shows as locked until unlocked', async (newPage) => {
+  const page = await newPage();
+  const email = await register(page);
+  const list = await addPanel(page, 'List');
+  await addTodo(list, 'Phone secret');
+  await list.getByLabel('Panel menu').click();
+  await page.getByRole('button', { name: 'Encrypt contents…' }).click();
+  await page.getByLabel('New passphrase').fill('horse battery');
+  await page.getByLabel('Repeat passphrase').fill('horse battery');
+  await page.getByRole('button', { name: 'Encrypt', exact: true }).click();
+  await saved(page);
+  await page.waitForTimeout(300);
+  await saved(page);
+  const phone = await newPage({ viewport: { width: 390, height: 800 } });
+  await login(phone, email);
+  await phone.getByText(/encrypted/).first().click();
+  await phone.getByLabel('Passphrase').fill('horse battery');
+  await phone.getByRole('button', { name: 'Unlock' }).click();
+  await phone.getByText('Phone secret').waitFor();
 });
 
 await browser.close();

@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { api, getToken, setToken, type BoardListItem, type Me } from './api';
 import { SyncEngine, type EngineState } from './sync/engine';
 import { clearAllOutboxes } from './sync/outbox';
+import { lockAll } from './crypto';
 import type { OpInput } from './types';
 
 function tabClientId(): string {
@@ -84,6 +85,7 @@ export async function logout() {
     /* signing out locally anyway */
   }
   engine.close();
+  lockAll();
   clearAllOutboxes(localStorage);
   setToken('');
   useApp.setState({ me: null, boards: [], board: emptyBoard });
