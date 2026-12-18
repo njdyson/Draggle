@@ -24,9 +24,14 @@ jobs:
       - name: Set up SSH key
         run: |
           install -m 700 -d ~/.ssh
-          printf '%s\n' "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/deploy_key
+          # Strip Windows line endings: a key pasted from Windows fails to load otherwise.
+          printf '%s\n' "${{ secrets.DEPLOY_SSH_KEY }}" | tr -d '\r' > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
+          ssh-keygen -y -f ~/.ssh/deploy_key > /dev/null || { echo "DEPLOY_SSH_KEY secret is not a valid private key"; exit 1; }
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf 'Host %s\n  BatchMode yes\n' "$SSH_HOST" > ~/.ssh/config
+          ssh -i ~/.ssh/deploy_key -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" true \
+            || { echo "Could not log in to the server with DEPLOY_SSH_KEY"; exit 1; }
 
       - name: Read database settings from the server
         run: |
