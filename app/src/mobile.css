@@ -600,3 +600,6 @@ body:has(.app.narrow) {
   text-transform: none;
   letter-spacing: 0;
 }
+.m-more-icon {
+  stroke-width: 3.6;
+}

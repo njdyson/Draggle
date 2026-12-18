@@ -1,3 +1,4 @@
+import { lockAll, useCrypt } from '../crypto';
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { dispatch, logout, openBoard, refreshBoards, useApp, engine } from '../store';
@@ -41,6 +42,7 @@ export function Toolbar({ board, mobile }: { board: BoardData; mobile: boolean }
   const boardId = useApp((s) => s.board.boardId);
   const access = useApp((s) => s.board.access);
   const zoom = useView((s) => s.zoom);
+  const cryptOpen = useCrypt((s) => !!s.passphrase);
   const [open, setOpen] = useState<'boards' | 'add' | 'user' | 'settings' | 'search' | 'archive' | 'share' | 'templates' | null>(null);
   const importBoard = useImportBoard();
 
@@ -101,7 +103,9 @@ export function Toolbar({ board, mobile }: { board: BoardData; mobile: boolean }
               <Icon name="down" />
             </>
           ) : (
-            `${board.title || 'Untitled board'} ▾`
+            <>
+              {board.title || 'Untitled board'} <span className="tb-caret">▾</span>
+            </>
           )}
         </button>
         {open === 'boards' && (
@@ -124,54 +128,7 @@ export function Toolbar({ board, mobile }: { board: BoardData; mobile: boolean }
             >
               + New board
             </button>
-            {access.edit && (
-              <button
-                onClick={() => {
-                  setOpen(null);
-                  const title = window.prompt('Rename board', board.title);
-                  if (title !== null && title.trim()) {
-                    dispatch({ type: 'update_board', title: title.trim() });
-                    setTimeout(() => void refreshBoards(), 1500);
-                  }
-                }}
-              >
-                Rename board
-              </button>
-            )}
-            <button onClick={() => setOpen('settings')}>Board settings</button>
-            {access.edit && board.order.some((id) => board.panels[id].type === 'area') && (
-              <button data-testid="edit-areas" onClick={() => (setOpen(null), useView.getState().setEditAreas(!useView.getState().editAreas))}>
-                {useView.getState().editAreas ? 'Lock areas' : 'Edit areas'}
-              </button>
-            )}
-            {access.owner && <button onClick={() => setOpen('share')}>Share…</button>}
             {!mobile && <button onClick={() => setOpen('search')}>Search (Ctrl+K)</button>}
-            <button onClick={() => setOpen('archive')} data-testid="open-archive">
-              Archive
-            </button>
-            <hr />
-            <button onClick={() => (setOpen(null), exportBoard(board))}>Export board</button>
-            <button onClick={() => (setOpen(null), importBoard())}>Import board…</button>
-            {access.owner && (
-              <button
-                className="danger"
-                onClick={async () => {
-                  setOpen(null);
-                  if (!window.confirm(`Delete the board "${board.title || 'Untitled'}" and everything on it? This cannot be undone.`)) return;
-                  try {
-                    await api.deleteBoard(boardId!);
-                    await refreshBoards();
-                    const next = useApp.getState().boards[0];
-                    if (next) await openBoard(next.id);
-                    toast('Board deleted.');
-                  } catch (e) {
-                    toast(`Could not delete the board: ${e instanceof Error ? e.message : ''}`);
-                  }
-                }}
-              >
-                Delete board
-              </button>
-            )}
           </div>
         )}
         {access.edit && !mobile && (
@@ -218,12 +175,72 @@ export function Toolbar({ board, mobile }: { board: BoardData; mobile: boolean }
           </span>
         )}
         <SyncBadge />
-        <button className="tb-user" data-menu-toggle onClick={() => setOpen(open === 'user' ? null : 'user')} aria-label="Account">
-          {mobile ? <Icon name="user" /> : '☰'}
+        <button className="tb-user" data-menu-toggle onClick={() => setOpen(open === 'user' ? null : 'user')} aria-label="Menu" data-testid="main-menu">
+          {mobile ? <Icon name="more" className="m-more-icon" /> : '☰'}
         </button>
         {open === 'user' && (
           <div className={`${menuClass} right`} onMouseLeave={() => setOpen(null)}>
-            <div className="menu-label">{me?.email}</div>
+            <div className="menu-label">This board</div>
+            {access.edit && (
+              <button
+                onClick={() => {
+                  setOpen(null);
+                  const title = window.prompt('Rename board', board.title);
+                  if (title !== null && title.trim()) {
+                    dispatch({ type: 'update_board', title: title.trim() });
+                    setTimeout(() => void refreshBoards(), 1500);
+                  }
+                }}
+              >
+                Rename board
+              </button>
+            )}
+            <button onClick={() => setOpen('settings')}>Board settings</button>
+            {access.edit && board.order.some((id) => board.panels[id].type === 'area') && (
+              <button data-testid="edit-areas" onClick={() => (setOpen(null), useView.getState().setEditAreas(!useView.getState().editAreas))}>
+                {useView.getState().editAreas ? 'Lock areas' : 'Edit areas'}
+              </button>
+            )}
+            {access.owner && <button onClick={() => setOpen('share')}>Share…</button>}
+            <button onClick={() => setOpen('archive')} data-testid="open-archive">
+              Archive
+            </button>
+            <hr />
+            <button onClick={() => (setOpen(null), exportBoard(board))}>Export board</button>
+            <button onClick={() => (setOpen(null), importBoard())}>Import board…</button>
+            {access.owner && (
+              <button
+                className="danger"
+                onClick={async () => {
+                  setOpen(null);
+                  if (!window.confirm(`Delete the board "${board.title || 'Untitled'}" and everything on it? This cannot be undone.`)) return;
+                  try {
+                    await api.deleteBoard(boardId!);
+                    await refreshBoards();
+                    const next = useApp.getState().boards[0];
+                    if (next) await openBoard(next.id);
+                    toast('Board deleted.');
+                  } catch (e) {
+                    toast(`Could not delete the board: ${e instanceof Error ? e.message : ''}`);
+                  }
+                }}
+              >
+                Delete board
+              </button>
+            )}
+            <hr />
+            <div className="menu-label menu-email">{me?.email}</div>
+            {cryptOpen && (
+              <button
+                onClick={() => {
+                  setOpen(null);
+                  lockAll();
+                  toast('Encrypted panels locked.');
+                }}
+              >
+                Lock encrypted panels
+              </button>
+            )}
             <button onClick={() => void logout()}>Sign out</button>
           </div>
         )}

@@ -11,6 +11,9 @@ import { api } from '../api';
 import { toast } from './Notices';
 import { toPlain } from '../html';
 import { saveAsTemplate } from './Dialogs';
+import { boardFormat } from '../format2';
+import { decryptedView, isEncrypted } from '../crypto';
+import { EncryptDialog, EncryptedOverlay, removeEncryption, usePanelView } from './Encrypted';
 import { pickImage, uploadImage } from '../upload';
 import { safeUrl } from '../html';
 
@@ -76,17 +79,19 @@ export function PanelFrame({ panel, board, edit, opacity }: Props) {
   const [temp, setTemp] = useState<Layout | null>(null);
   const [menu, setMenu] = useState(false);
   const [focused, setFocused] = useState(false);
+  const [encrypting, setEncrypting] = useState(false);
   const [, force] = useState(0);
   const shown = temp || layout;
   const isShelf = panel.type === 'shelf';
   const isArea = panel.type === 'area';
   const editAreas = useView((s) => s.editAreas);
+  const pv = usePanelView(panel);
+  const update = pv.update;
+  const view = pv.view;
   // Areas are part of the background: no buttons and click-through, unless
   // "Edit areas" is switched on in the board menu.
   if (isArea && !(edit && editAreas)) return <AreaBackdrop panel={panel} layout={layout} />;
   const locked = !!panel.contentLocked && !unlocked.has(panel.id);
-
-  const update = (fields: Partial<Panel>) => dispatch({ type: 'update_content', panelId: panel.id, baseRev: 0, fields });
 
   const others = () =>
     board.order.filter((id) => id !== panel.id).map((id) => getLayout(board.panels[id]));
@@ -168,7 +173,7 @@ export function PanelFrame({ panel, board, edit, opacity }: Props) {
     window.addEventListener('pointercancel', up);
   };
 
-  const Body = bodyFor(panel);
+  const Body = view ? bodyFor(view) : undefined;
   const bg = panel.panelBg || undefined;
 
   return (
@@ -219,10 +224,12 @@ export function PanelFrame({ panel, board, edit, opacity }: Props) {
         <button className="panel-menu-button" aria-label="Panel menu" onPointerDown={(e) => e.stopPropagation()} onClick={() => setMenu(!menu)}>
           ⋯
         </button>
-        {menu && <PanelMenu panel={panel} board={board} edit={edit} close={() => setMenu(false)} update={update} />}
+        {menu && <PanelMenu panel={panel} view={view} board={board} edit={edit} close={() => setMenu(false)} update={update} encrypt={() => setEncrypting(true)} />}
       </div>
       <div className="panel-body">
-        {isArea ? null : locked ? (
+        {isArea ? null : !view ? (
+          <EncryptedOverlay panel={panel} state={pv.state} />
+        ) : locked ? (
           <LockedOverlay
             onUnlock={() => {
               unlocked.add(panel.id);
@@ -232,17 +239,18 @@ export function PanelFrame({ panel, board, edit, opacity }: Props) {
         ) : isShelf ? (
           <ShelfBody panel={panel} board={board} edit={edit} />
         ) : Body ? (
-          <Body panel={panel} edit={edit} update={update} />
+          <Body panel={view} edit={edit} update={update} />
         ) : (
           <div className="unknown">This panel type ({panel.type}) is not supported yet.</div>
         )}
       </div>
       {edit && <div className="resize-handle" onPointerDown={(e) => startGesture(e, 'resize')} aria-hidden />}
-      {focused && Body && !locked && (
-        <FocusView panel={panel} edit={edit} update={update} close={() => setFocused(false)}>
-          <Body panel={panel} edit={edit} update={update} />
+      {focused && Body && view && !locked && (
+        <FocusView panel={view} edit={edit} update={update} close={() => setFocused(false)}>
+          <Body panel={view} edit={edit} update={update} />
         </FocusView>
       )}
+      {encrypting && <EncryptDialog panel={panel} board={board} close={() => setEncrypting(false)} />}
     </div>
   );
 }
@@ -330,7 +338,28 @@ function shelve(panel: Panel, shelfId: string, original: Layout) {
   });
 }
 
-function PanelMenu({ panel, board, edit, close, update }: { panel: Panel; board: BoardData; edit: boolean; close: () => void; update: (f: Partial<Panel>) => void }) {
+function PanelMenu({
+  panel: raw,
+  view,
+  board,
+  edit,
+  close,
+  update,
+  encrypt,
+}: {
+  panel: Panel;
+  view: Panel | null;
+  board: BoardData;
+  edit: boolean;
+  close: () => void;
+  update: (f: Partial<Panel>) => void;
+  encrypt: () => void;
+}) {
+  // Content actions work on the decrypted view; while an encrypted panel is
+  // locked only the actions that do not touch its content are offered.
+  const panel = view || raw;
+  const open = !!view;
+  const enc = isEncrypted(raw);
   const ref = useRef<HTMLDivElement>(null);
   const boards = useApp((s) => s.boards);
   const currentBoard = useApp((s) => s.board.boardId);
@@ -358,18 +387,18 @@ function PanelMenu({ panel, board, edit, close, update }: { panel: Panel; board:
   const l = getLayout(panel);
   return (
     <div className="panel-menu menu" ref={ref} onPointerDown={(e) => e.stopPropagation()}>
-      {item('Copy as text', () => void navigator.clipboard?.writeText(panelText(panel)))}
+      {open && item('Copy as text', () => void navigator.clipboard?.writeText(panelText(panel)))}
       {edit && (
         <>
           {item('Duplicate', () =>
             dispatch({
               type: 'create_panel',
-              panel: { ...withFreshIds(panel), title: `${panel.title || ''} copy`.trim(), layoutDesktop: { ...l, left: l.left + 30, top: l.top + 30, zIndex: maxZ(board) + 1 } },
+              panel: { ...withFreshIds(raw), title: `${panel.title || ''} copy`.trim(), layoutDesktop: { ...l, left: l.left + 30, top: l.top + 30, zIndex: maxZ(board) + 1 } },
             }),
           )}
-          {panel.type !== 'shelf' && panel.type !== 'area' && item('Save as template', () => void saveAsTemplate(panel))}
+          {panel.type !== 'shelf' && panel.type !== 'area' && item('Save as template', () => void saveAsTemplate(raw))}
           {panel.type === 'area' && <AreaMenuItems panel={panel} board={board} update={update} item={item} />}
-          {typeof panel.style === 'string' && (
+          {open && typeof panel.style === 'string' && (
             <div className="menu-styles" role="group" aria-label="List style">
               {LIST_STYLES.map((st) => (
                 <button key={st.style} className={panel.style === st.style ? 'current' : ''} onClick={() => (update({ style: st.style }), close())}>
@@ -378,12 +407,14 @@ function PanelMenu({ panel, board, edit, close, update }: { panel: Panel; board:
               ))}
             </div>
           )}
-          {panel.type === 'list' && !panel.style && item(panel.listStyle === 'unordered' ? 'Numbered list' : 'Bulleted list', () => update({ listStyle: panel.listStyle === 'unordered' ? 'ordered' : 'unordered' }))}
-          {listStyleOf(panel) === 'checklist' && (panel.type === 'checklist' || panel.type === 'list') && item('Remove completed', () => update({ todos: (panel.todos || []).filter((t) => !t.checked) }))}
-          {(panel.type === 'process' || panel.style === 'process') && item(panel.showNumbers === false ? 'Show numbers' : 'Hide numbers', () => update({ showNumbers: panel.showNumbers === false }))}
-          {panel.type === 'image' && item(panel.hideUrl ? 'Show image address' : 'Hide image address', () => update({ hideUrl: !panel.hideUrl }))}
-          {panel.type === 'image' && item(panel.hideCaption ? 'Show caption' : 'Hide caption', () => update({ hideCaption: !panel.hideCaption }))}
+          {open && panel.type === 'list' && !panel.style && item(panel.listStyle === 'unordered' ? 'Numbered list' : 'Bulleted list', () => update({ listStyle: panel.listStyle === 'unordered' ? 'ordered' : 'unordered' }))}
+          {open && listStyleOf(panel) === 'checklist' && (panel.type === 'checklist' || panel.type === 'list') && item('Remove completed', () => update({ todos: (panel.todos || []).filter((t) => !t.checked) }))}
+          {open && (panel.type === 'process' || panel.style === 'process') && item(panel.showNumbers === false ? 'Show numbers' : 'Hide numbers', () => update({ showNumbers: panel.showNumbers === false }))}
+          {open && panel.type === 'image' && item(panel.hideUrl ? 'Show image address' : 'Hide image address', () => update({ hideUrl: !panel.hideUrl }))}
+          {open && panel.type === 'image' && item(panel.hideCaption ? 'Show caption' : 'Hide caption', () => update({ hideCaption: !panel.hideCaption }))}
           {panel.type !== 'shelf' && panel.type !== 'area' && item(panel.contentLocked ? 'Unlock content' : 'Lock content', () => update({ contentLocked: !panel.contentLocked }))}
+          {panel.type !== 'shelf' && panel.type !== 'area' && !enc && boardFormat(board) >= 2 && item('Encrypt contents…', encrypt)}
+          {enc && open && item('Remove encryption', () => removeEncryption(raw))}
           <div className="menu-swatches">
             {COLOURS.map((c) => (
               <button
@@ -462,7 +493,8 @@ function LockedOverlay({ onUnlock }: { onUnlock: () => void }) {
   );
 }
 
-export function panelText(p: Panel): string {
+export function panelText(raw: Panel): string {
+  const p = decryptedView(raw) || raw; // a locked encrypted panel gives its title only
   const lines: string[] = [p.title || ''];
   const style = p.todos ? listStyleOf(p) : null;
   if (p.todos)

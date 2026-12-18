@@ -4,11 +4,12 @@ import type { BoardData, Panel, Todo } from '../types';
 import { getLayout } from '../board';
 import { bodyFor, PANEL_TYPES, PANEL_TYPES_V2, panelTypesFor, listStyleOf } from '../panels/bodies';
 import { docText, isoDate } from '../format2';
-import { dispatch } from '../store';
 import { SyncBadge } from './Toolbar';
 import { takeOffShelf } from './Shelf';
 import { toPlain } from '../html';
 import { addPanelAt } from './Canvas';
+import { isEncrypted } from '../crypto';
+import { EncryptedOverlay, usePanelView } from './Encrypted';
 
 // Phones and narrow windows: the board as a list of cards (in reading
 // order), each opening full screen. Same data and editors as the canvas.
@@ -26,7 +27,7 @@ export function MobileList({ board, edit }: { board: BoardData; edit: boolean })
   const [query, setQuery] = useState('');
   const ids = useMemo(
     () =>
-      [...board.order].sort((a, b) => {
+      board.order.filter((id) => board.panels[id].type !== 'area').sort((a, b) => {
         const la = getLayout(board.panels[a]);
         const lb = getLayout(board.panels[b]);
         return la.top - lb.top || la.left - lb.left;
@@ -70,7 +71,7 @@ export function MobileList({ board, edit }: { board: BoardData; edit: boolean })
         <Sheet title="New panel" onClose={() => setAdding(false)}>
           <div className="m-type-grid">
             {panelTypesFor(board)
-              .filter((t) => t.type !== 'shelf')
+              .filter((t) => t.type !== 'shelf' && t.type !== 'area')
               .map((t) => (
                 <button key={t.type} onClick={() => add(t.type)}>
                   <span className={`m-icon m-icon-${iconFor(t.type)}`}>
@@ -102,11 +103,12 @@ export function Sheet({ title, onClose, children }: { title?: string; onClose: (
 
 function Card({ panel: p, onOpen }: { panel: Panel; onOpen: () => void }) {
   const icon = iconFor(p.type, p);
-  const todos = Array.isArray(p.todos) ? p.todos : null;
+  const locked = isEncrypted(p);
+  const todos = !locked && Array.isArray(p.todos) ? p.todos : null;
   const checks = todos && listStyleOf(p) === 'checklist';
   const openTodos = todos ? todos.filter((t) => !(checks && t.checked)) : [];
   const preview = todos ? openTodos.slice(0, 3) : [];
-  const note = p.type === 'note' ? (p.doc ? docText(p.doc) : toPlain(p.content)).trim() : '';
+  const note = !locked && p.type === 'note' ? (p.doc ? docText(p.doc) : toPlain(p.content)).trim() : '';
   const wide = preview.length > 0 || note.length > 0;
   const done = checks && todos.length > 0 && openTodos.length === 0;
   const tint = p.panelBg ? { backgroundColor: p.panelBg } : undefined;
@@ -161,6 +163,7 @@ function typeLabel(type: string) {
 
 function meta(p: Panel): string {
   const type = typeLabel(p.type);
+  if (isEncrypted(p)) return `${type} · 🔐 encrypted`;
   if (p.todos) {
     const open = p.todos.filter((t) => !t.checked).length;
     if (listStyleOf(p) !== 'checklist') return `${type} · ${p.todos.length} item${p.todos.length === 1 ? '' : 's'}`;
@@ -174,13 +177,14 @@ function meta(p: Panel): string {
 
 function searchText(p: Panel): string {
   const parts = [p.title || '', meta(p)];
+  if (isEncrypted(p)) return parts.join(' ').toLowerCase();
   if (p.todos) parts.push(...p.todos.map((t) => toPlain(t.text || '')));
   if (p.type === 'note') parts.push(p.doc ? docText(p.doc) : toPlain(p.content));
   if (p.type === 'shelf') parts.push(...(p.items || []).map((e) => e.title || e.panel?.title || ''));
   return parts.join(' ').toLowerCase();
 }
 
-type IconName = 'list' | 'note' | 'shelf' | 'table' | 'links' | 'image' | 'qna' | 'area' | 'search' | 'plus' | 'chevron' | 'back' | 'user' | 'down';
+type IconName = 'list' | 'note' | 'shelf' | 'table' | 'links' | 'image' | 'qna' | 'area' | 'search' | 'plus' | 'chevron' | 'back' | 'user' | 'down' | 'more';
 
 function iconFor(type: string, p?: Panel): IconName {
   if (type === 'checklist' || type === 'process' || type === 'list') return 'list';
@@ -203,6 +207,7 @@ const PATHS: Record<IconName, string> = {
   back: 'm15 6-6 6 6 6',
   user: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 21c1.5-4 4.5-6 8-6s6.5 2 8 6',
   down: 'm6 9 6 6 6-6',
+  more: 'M5 12h.01M12 12h.01M19 12h.01',
 };
 
 export function Icon({ name, className }: { name: IconName; className?: string }) {
@@ -214,10 +219,12 @@ export function Icon({ name, className }: { name: IconName; className?: string }
 }
 
 function MobilePanel({ panel, board, edit, onBack }: { panel: Panel; board: BoardData; edit: boolean; onBack: () => void }) {
-  const Body = bodyFor(panel);
-  const update = (fields: Partial<Panel>) => dispatch({ type: 'update_content', panelId: panel.id, baseRev: 0, fields });
-  const todos = Array.isArray(panel.todos) ? panel.todos : null;
-  const checks = todos && todos.length > 0 && listStyleOf(panel) === 'checklist';
+  const pv = usePanelView(panel);
+  const view = pv.view;
+  const update = pv.update;
+  const Body = view ? bodyFor(view) : undefined;
+  const todos = view && Array.isArray(view.todos) ? view.todos : null;
+  const checks = view && todos && todos.length > 0 && listStyleOf(view) === 'checklist';
   const doneCount = todos ? todos.filter((t) => t.checked).length : 0;
   return (
     <div className="mobile-panel" data-type={panel.type}>
@@ -252,7 +259,9 @@ function MobilePanel({ panel, board, edit, onBack }: { panel: Panel; board: Boar
           )}
         </div>
         <div className="m-panel-content" style={{ backgroundColor: panel.panelBg || undefined }}>
-          {panel.contentLocked ? (
+          {!view ? (
+            <EncryptedOverlay panel={panel} state={pv.state} />
+          ) : panel.contentLocked ? (
             <div className="locked">🔒 Content locked. Open it on the canvas view to unlock.</div>
           ) : panel.type === 'shelf' ? (
             <ul className="shelf-list">
@@ -269,7 +278,7 @@ function MobilePanel({ panel, board, edit, onBack }: { panel: Panel; board: Boar
               {!(panel.items || []).length && <li className="m-empty">This shelf is empty.</li>}
             </ul>
           ) : Body ? (
-            <Body panel={panel} edit={edit} update={update} />
+            <Body panel={view} edit={edit} update={update} />
           ) : null}
         </div>
       </div>
