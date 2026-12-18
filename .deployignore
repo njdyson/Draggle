@@ -10,3 +10,5 @@ node_modules/
 README.md
 docs/
 tests/
+DEPLOY.md
+*.md
