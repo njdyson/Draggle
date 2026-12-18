@@ -855,6 +855,86 @@ if (process.env.E2E_AI) {
     const items = board.items || board.panels || [];
     assert.ok(items.some((p) => p.type === 'note' && JSON.stringify(p.doc).includes('The storm came')));
   });
+
+  await test('Continue writes on from the cursor in a note, with undo', async (newPage) => {
+    const page = await newPage();
+    await register(page);
+    await api(page, 'POST', '/ai.php?action=save_key', { provider: 'google', key: 'test-google-key' });
+    await page.reload();
+    await saved(page);
+    const note = await addPanel(page, 'Note');
+    await note.locator('.ProseMirror').click();
+    await page.keyboard.type('Once upon a time.');
+    await note.getByTitle(/AI: continue/).click();
+    const dlg = page.getByTestId('ai-note');
+    await dlg.getByRole('heading', { name: 'Continue writing' }).waitFor();
+    await dlg.getByTestId('ai-run').click();
+    await dlg.getByTestId('ai-preview').getByText('NEXT PART after "Once upon a time."').waitFor();
+    await dlg.getByTestId('ai-accept').click();
+    await note.getByText('NEXT PART after').waitFor();
+    await page.waitForTimeout(1200); // the note saves after a short pause
+    await saved(page);
+    const board = await boardJson(page);
+    assert.ok(JSON.stringify(board).includes('NEXT PART after'));
+    await page.locator('.notice').getByText('Undo').click();
+    await page.waitForFunction(() => !document.querySelector('.ProseMirror')?.textContent?.includes('NEXT PART'));
+  });
+
+  await test('Rewrite replaces only the selected text in a note', async (newPage) => {
+    const page = await newPage();
+    await register(page);
+    await api(page, 'POST', '/ai.php?action=save_key', { provider: 'xai', key: 'test-xai-key' });
+    await page.reload();
+    await saved(page);
+    const note = await addPanel(page, 'Note');
+    await note.locator('.ProseMirror').click();
+    await page.keyboard.type('Keep this.');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Change this.');
+    await note.locator('.ProseMirror p').nth(1).click({ clickCount: 3 });
+    await note.getByTitle(/AI: continue/).click();
+    const dlg = page.getByTestId('ai-note');
+    await dlg.getByTestId('ai-selection').getByText('Change this.').waitFor();
+    await dlg.getByRole('button', { name: 'Tighter' }).click();
+    await dlg.getByTestId('ai-preview').getByText('REWRITTEN Change this.').waitFor();
+    const sent = lastSent();
+    assert.ok(sent.messages[1].content.includes('<request>\nTighter'));
+    await dlg.getByTestId('ai-accept').click();
+    await note.getByText('REWRITTEN Change this.').waitFor();
+    const paras = await note.locator('.ProseMirror p').allTextContents();
+    assert.deepEqual(paras.filter(Boolean), ['Keep this.', 'REWRITTEN Change this.']);
+    await saved(page);
+  });
+
+  await test('Generate image puts an AI image in an Image panel, and can edit it', async (newPage) => {
+    const page = await newPage();
+    await register(page);
+    await api(page, 'POST', '/ai.php?action=save_key', { provider: 'google', key: 'test-google-key' });
+    const status = await api(page, 'GET', '/ai.php?action=status');
+    assert.equal(status.body.image, 'google:gemini-9.9-flash-image');
+    await page.reload();
+    await saved(page);
+    const panel = await addPanel(page, 'Image');
+    await panel.getByTestId('image-ai').click();
+    let dlg = page.getByTestId('ai-image');
+    await dlg.getByTestId('ai-prompt').fill('A harbour in a storm');
+    await dlg.getByTestId('ai-aspect').selectOption('16:9');
+    await dlg.getByTestId('ai-run').click();
+    await dlg.getByTestId('ai-preview').locator('img').waitFor();
+    assert.equal(lastSent().generationConfig.imageConfig.aspectRatio, '16:9');
+    await dlg.getByTestId('ai-use-image').click();
+    await panel.locator('.image-frame img[src*="/upload.php?f="]').waitFor();
+    await saved(page);
+    await panel.getByLabel('Panel menu').click();
+    await page.getByRole('button', { name: 'Generate image with AI…' }).click();
+    dlg = page.getByTestId('ai-image');
+    await dlg.getByTestId('ai-edit-current').check();
+    await dlg.getByTestId('ai-prompt').fill('Make it night');
+    await dlg.getByTestId('ai-run').click();
+    await dlg.getByTestId('ai-preview').locator('img').waitFor();
+    const parts = lastSent().contents[0].parts;
+    assert.ok(parts.some((p) => p.inlineData && p.inlineData.mimeType === 'image/jpeg' && p.inlineData.data.length > 100), 'the current image is sent');
+  });
 }
 
 await browser.close();

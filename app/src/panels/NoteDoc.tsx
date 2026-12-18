@@ -1,10 +1,13 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
 import type { JSONContent } from '@tiptap/core';
 import { NOTE_EXTENSIONS } from '../format2';
 import { safeUrl } from '../html';
 import type { BodyProps } from './bodies';
 import { Icon } from '../ui/Icon';
+import { useAi } from '../ai';
+import { useApp } from '../store';
+import { NoteAiDialog, type NoteRange } from '../ui/AiNote';
 
 // A format 2 note: an editor document saved as JSON. Like Editable, it
 // takes new content from the board only while it is not focused, commits
@@ -13,6 +16,9 @@ export default function NoteDocBody({ panel, edit, update }: BodyProps) {
   const committed = useRef<string>(JSON.stringify(panel.doc ?? null));
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const updateRef = useRef(update);
+  const aiOn = useAi((s) => !!s.status?.configured);
+  const board = useApp((s) => s.board.local);
+  const [aiRange, setAiRange] = useState<NoteRange | null>(null);
   updateRef.current = update;
 
   const editor = useEditor({
@@ -106,9 +112,16 @@ export default function NoteDocBody({ panel, edit, update }: BodyProps) {
             const url = safeUrl(window.prompt('Link address') || '');
             if (url) chain().extendMarkRange('link').setLink({ href: url }).run();
           })}
+          {aiOn &&
+            board &&
+            tool('✨', 'AI: continue from the cursor, or rewrite the selected text', false, () => {
+              const { from, to } = editor.state.selection;
+              setAiRange({ from, to });
+            })}
         </div>
       )}
       <EditorContent editor={editor} />
+      {aiRange && board && <NoteAiDialog editor={editor} range={aiRange} panel={panel} board={board} close={() => setAiRange(null)} />}
     </div>
   );
 }

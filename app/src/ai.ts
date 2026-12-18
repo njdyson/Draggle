@@ -17,10 +17,13 @@ export type AiProvider = 'google' | 'xai';
 export type AiModel = { id: string; label: string };
 export type AiStatus = {
   configured: boolean;
-  providers: Partial<Record<AiProvider, { label: string; set: boolean; last4: string | null; models: AiModel[] }>>;
+  providers: Partial<Record<AiProvider, { label: string; set: boolean; last4: string | null; models: AiModel[]; imageModels?: AiModel[] }>>;
   writing: string | null;
+  image?: string | null;
 };
 export type AiKind = 'list' | 'note' | 'qna';
+export type AiTextKind = AiKind | 'continue' | 'rewrite';
+export type AiImageReply = { image: { mime: string; data: string }; provider: AiProvider; model: string };
 export type AiResult = { title: string; items?: { text?: string; description?: string; question?: string; answer?: string }[]; html?: string };
 export type AiReply = { result: AiResult; provider: AiProvider; model: string; usage: { input: number; output: number } };
 
@@ -72,20 +75,41 @@ export const useAi = create<{ status: AiStatus | null; load: () => Promise<void>
 export const aiApi = {
   saveKey: (provider: AiProvider, key: string) => call<AiStatus>('save_key', { provider, key }),
   removeKey: (provider: AiProvider) => call<AiStatus>('remove_key', { provider }),
-  saveSettings: (writing: string) => call<AiStatus>('save_settings', { writing }),
-  generate: (req: { kind: AiKind; prompt: string; brief?: string; context?: { title: string; text: string }[]; current?: string }) => call<AiReply>('generate', req),
+  saveSettings: (s: { writing?: string; image?: string }) => call<AiStatus>('save_settings', s),
+  generate: (req: {
+    kind: AiTextKind;
+    prompt: string;
+    brief?: string;
+    context?: { title: string; text: string }[];
+    current?: string;
+    before?: string;
+    after?: string;
+    selection?: string;
+  }) => call<AiReply>('generate', req),
+  image: (req: { prompt: string; aspect: string; brief?: string; source?: { mime: string; data: string } }) => call<AiImageReply>('image', req),
 };
 
 export function hasKey(s: AiStatus | null): boolean {
   return !!s && Object.values(s.providers).some((p) => p?.set);
 }
 
-export function modelLabel(s: AiStatus | null): string {
-  if (!s?.writing) return '';
-  const [p, m] = s.writing.split(/:(.*)/s);
+export function hasImageModel(s: AiStatus | null): boolean {
+  return !!s && Object.values(s.providers).some((p) => p?.set && (p.imageModels || []).length > 0);
+}
+
+export function modelLabel(s: AiStatus | null, job: 'writing' | 'image' = 'writing'): string {
+  const choice = job === 'image' ? s?.image : s?.writing;
+  if (!s || !choice) return '';
+  const [p, m] = choice.split(/:(.*)/s);
   const prov = s.providers[p as AiProvider];
-  const found = prov?.models.find((x) => x.id === m);
+  const found = (job === 'image' ? prov?.imageModels || [] : prov?.models || []).find((x) => x.id === m);
   return `${found?.label || m}${prov ? ` (${prov.label})` : ''}`;
+}
+
+// What AI can do for a panel: write it (list, note, Q&A) or make its image.
+export function aiTargetOf(p: Panel): AiKind | 'image' | null {
+  if (p.type === 'image') return 'image';
+  return aiKindOf(p);
 }
 
 // Which panels can be filled in by AI. Only the current (format 2) shapes.
@@ -194,4 +218,44 @@ export function newPanelFor(kind: AiKind, source: Panel, board: BoardData, r: Ai
   if (kind === 'list') return { id: newId('list'), type: 'list', title, panelBg: '', style: source.style || 'checklist', todos: resultTodos(r), layoutDesktop };
   if (kind === 'qna') return { id: newId('qna'), type: 'qna', title, panelBg: '', qa: resultQa(r), layoutDesktop };
   return { id: newId('note'), type: 'note', title, panelBg: '', doc: noteDoc(r.html || ''), layoutDesktop };
+}
+
+// ---- Images ----------------------------------------------------------------
+
+export const ASPECTS: { value: string; label: string }[] = [
+  { value: '1:1', label: 'Square' },
+  { value: '4:3', label: 'Landscape' },
+  { value: '16:9', label: 'Wide' },
+  { value: '3:4', label: 'Portrait' },
+  { value: '9:16', label: 'Tall' },
+];
+
+export function base64ToFile(data: string, mime: string, name: string): File {
+  const bin = atob(data);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new File([bytes], name, { type: mime });
+}
+
+// The panel's current image, scaled down and re-encoded, to send for editing.
+// Only images Draggle can read (its own uploads) work; other sites block it.
+export async function imageForEditing(url: string, maxSide = 1536): Promise<{ mime: string; data: string }> {
+  let blob: Blob;
+  try {
+    const res = await fetch(url, { credentials: 'same-origin' });
+    if (!res.ok) throw new Error();
+    blob = await res.blob();
+  } catch {
+    throw new Error('That image could not be read for editing. Only images uploaded to Draggle can be edited.');
+  }
+  const bitmap = await createImageBitmap(blob).catch(() => null);
+  if (!bitmap) throw new Error('That image could not be read for editing.');
+  const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close?.();
+  const dataUrl = canvas.toDataURL('image/jpeg', 0.9);
+  return { mime: 'image/jpeg', data: dataUrl.slice(dataUrl.indexOf(',') + 1) };
 }

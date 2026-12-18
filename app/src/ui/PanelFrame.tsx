@@ -18,7 +18,7 @@ import { pickImage, uploadImage } from '../upload';
 import { safeUrl } from '../html';
 import { Icon } from './Icon';
 import { openAiGenerate } from './AiDialogs';
-import { aiKindOf, useAi } from '../ai';
+import { aiTargetOf, useAi } from '../ai';
 
 const SNAP = 8; // screen pixels
 const GAP = 10; // board pixels between snapped panels
@@ -394,7 +394,7 @@ function PanelMenu({
       {open && item('Copy as text', () => void navigator.clipboard?.writeText(panelText(panel)))}
       {edit && (
         <>
-          {aiOn && open && !panel.contentLocked && aiKindOf(panel) && item('Write with AI…', () => openAiGenerate(panel.id))}
+          {aiOn && open && !panel.contentLocked && aiTargetOf(panel) && item(panel.type === 'image' ? 'Generate image with AI…' : 'Write with AI…', () => openAiGenerate(panel.id))}
           {item('Duplicate', () =>
             dispatch({
               type: 'create_panel',

@@ -1,6 +1,8 @@
 import { imageFromTransfer, pickImage, uploadImage } from '../upload';
 import type { JSX } from 'react';
-import { useRef, useState, type DragEvent } from 'react';
+import { useEffect, useRef, useState, type DragEvent } from 'react';
+import { useAi } from '../ai';
+import { openAiGenerate } from '../ui/AiDialogs';
 import type { BoardData, LinkItem, Panel, QA, Step, Subtask, Todo } from '../types';
 import { Editable } from '../ui/Editable';
 import { clean, escapeText, safeUrl } from '../html';
@@ -566,6 +568,8 @@ export function ImageBody({ panel, edit, update }: BodyProps) {
   const [url, setUrl] = useState(panel.url || '');
   const [busy, setBusy] = useState(false);
   const [over, setOver] = useState(false);
+  const aiOn = useAi((s) => !!s.status?.configured);
+  useEffect(() => setUrl(panel.url || ''), [panel.url]);
   const src = safeUrl(panel.url);
   const send = async (file: File | null) => {
     if (!file || !edit || busy) return;
@@ -614,6 +618,11 @@ export function ImageBody({ panel, edit, update }: BodyProps) {
           <button type="button" className="image-upload" onClick={() => void choose()} disabled={busy}>
             {busy ? 'Uploading…' : 'Upload'}
           </button>
+          {aiOn && (
+            <button type="button" className="image-ai" onClick={() => openAiGenerate(panel.id)} title="Generate an image with AI" data-testid="image-ai">
+              ✨ AI
+            </button>
+          )}
         </form>
       )}
       <div className="image-frame">

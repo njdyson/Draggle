@@ -5,7 +5,10 @@
 import http from 'http';
 import fs from 'fs';
 const reply = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
-function content(schemaProps, userText) {
+const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAGCAIAAABxZ0isAAAAEUlEQVR4nGM4EaCBFTEMpAQAs5U8AfXQ54MAAAAASUVORK5CYII=';
+function content(schemaProps, userText, system = '') {
+  if (/continuing a piece of writing/.test(system)) return { html: `<p>NEXT PART after "${(userText.match(/<text_before_cursor>\n([\s\S]*?)\n<\/text_before_cursor>/) || [])[1] || ''}"</p>` };
+  if (/rewriting a selected passage/.test(system)) return { html: `<p>REWRITTEN ${(userText.match(/<selected_text>\n([\s\S]*?)\n<\/selected_text>/) || [])[1] || ''}</p>` };
   const brief = /<board_brief>/.test(userText) ? ' (brief seen)' : '';
   const ctx = (userText.match(/<context_panel/g) || []).length;
   if (schemaProps.html) return { title: 'Chapter draft', html: `<h1>Storm</h1><p>The storm came${brief}, ${ctx} context.</p><script>alert(1)</script><img src=x onerror=alert(1)>` };
@@ -26,14 +29,19 @@ http.createServer((req, res) => {
         { name: 'models/gemini-9.9-flash-image', displayName: 'Image', supportedGenerationMethods: ['generateContent'] },
         { name: 'models/text-embedding-9', displayName: 'Embed', supportedGenerationMethods: ['embedContent'] } ] });
       const b = JSON.parse(body);
-      const out = content(b.generationConfig.responseSchema.properties, b.contents[0].parts[0].text);
+      if (b.generationConfig.responseModalities) {
+        const edit = b.contents[0].parts.some((p) => p.inlineData);
+        return reply(res, 200, { candidates: [{ content: { parts: [{ text: edit ? 'Edited' : 'Here you go' }, { inlineData: { mimeType: 'image/png', data: PNG } }] } }], usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 1290 } });
+      }
+      const out = content(b.generationConfig.responseSchema.properties, b.contents[0].parts[0].text, b.systemInstruction.parts[0].text);
       return reply(res, 200, { candidates: [{ content: { parts: [{ text: JSON.stringify(out) }] } }], usageMetadata: { promptTokenCount: 120, candidatesTokenCount: 40 } });
     }
     if (url.startsWith('/xai/')) {
       if (req.headers.authorization !== 'Bearer test-xai-key') return reply(res, 401, { error: 'Incorrect API key provided' });
       if (url === '/xai/models') return reply(res, 200, { data: [{ id: 'grok-4.3' }, { id: 'grok-4.7' }, { id: 'grok-imagine-image' }] });
       const b = JSON.parse(body);
-      const out = content(b.response_format.json_schema.schema.properties, b.messages[1].content);
+      if (url === '/xai/images/generations' || url === '/xai/images/edits') return reply(res, 200, { data: [{ b64_json: PNG, mime_type: 'image/png' }], usage: { cost_in_usd_ticks: 1 } });
+      const out = content(b.response_format.json_schema.schema.properties, b.messages[1].content, b.messages[0].content);
       return reply(res, 200, { choices: [{ message: { content: '```json\n' + JSON.stringify(out) + '\n```' } }], usage: { prompt_tokens: 99, completion_tokens: 33 } });
     }
     reply(res, 404, {});

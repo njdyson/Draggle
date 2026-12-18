@@ -1,14 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { useAiContext } from './AiContext';
+import { AiImageDialog } from './AiImage';
 import {
   aiApi,
   aiKindOf,
   AiError,
-  approxTokens,
-  bodyText,
   contentFor,
-  contextSources,
+  hasImageModel,
   hasKey,
-  modelLabel,
   newPanelFor,
   noteHtml,
   previousContent,
@@ -16,9 +15,9 @@ import {
   type AiKind,
   type AiProvider,
   type AiReply,
+  type AiStatus,
   type ApplyMode,
 } from '../ai';
-import { isEncrypted } from '../crypto';
 import { dispatch } from '../store';
 import type { BoardData, Panel } from '../types';
 import { toast } from './Notices';
@@ -42,6 +41,7 @@ export function AiHost({ board }: { board: BoardData }) {
 function AiGenerateHost({ panel, board }: { panel: Panel; board: BoardData }) {
   const pv = usePanelView(panel);
   const view = pv.view;
+  if (view?.type === 'image') return <AiImageDialog panel={view} board={board} update={pv.update} close={() => useAiUi.setState({ generateFor: null })} />;
   const kind = view ? aiKindOf(view) : null;
   if (!view || !kind) return null;
   return (
@@ -167,7 +167,7 @@ export function AiSettingsDialog({ close }: { close: () => void }) {
                 disabled={!hasKey(status) || busy !== null}
                 onChange={(e) => {
                   const v = e.target.value;
-                  void run('model', async () => set(await aiApi.saveSettings(v)));
+                  void run('model', async () => set(await aiApi.saveSettings({ writing: v })));
                 }}
                 data-testid="ai-writing-model"
               >
@@ -186,9 +186,35 @@ export function AiSettingsDialog({ close }: { close: () => void }) {
               </select>
             </label>
             <p className="muted small">
-              Used for Write with AI in lists, notes and Q&amp;A. Cheaper “Flash” and “Lite” models are fast and fine for most drafts; larger models write better but
-              cost more.
+              Used for Write with AI in lists, notes and Q&amp;A, and for Continue and Rewrite in notes. Cheaper “Flash” and “Lite” models are fast and fine for most
+              drafts; larger models write better but cost more.
             </p>
+            <label>
+              Image model
+              <select
+                value={status.image || ''}
+                disabled={!hasImageModel(status) || busy !== null}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  void run('model', async () => set(await aiApi.saveSettings({ image: v })));
+                }}
+                data-testid="ai-image-model"
+              >
+                {!hasImageModel(status) && <option value="">{hasKey(status) ? 'No image models on your keys' : 'Add a key first'}</option>}
+                {providers
+                  .filter((p) => status.providers[p]?.set && (status.providers[p]?.imageModels || []).length)
+                  .map((p) => (
+                    <optgroup key={p} label={status.providers[p]!.label}>
+                      {(status.providers[p]!.imageModels || []).map((m) => (
+                        <option key={m.id} value={`${p}:${m.id}`}>
+                          {m.label}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+              </select>
+            </label>
+            <p className="muted small">Used for Generate image in image panels. Each image is billed by the provider, usually a few pence.</p>
           </>
         )}
         {error && <div className="error">{error}</div>}
@@ -227,50 +253,20 @@ export function AiGenerateDialog({
   close: () => void;
 }) {
   const { status, load } = useAi();
-  const brief = (board.settings.aiBrief || '').trim();
-  const sources = useMemo(() => contextSources(board, panel.id, panelText), [board, panel.id, panelText]);
-  const current = useMemo(() => bodyText(panel, panelText), [panel, panelText]);
   const [prompt, setPrompt] = useState('');
-  const [picked, setPicked] = useState<Record<string, boolean>>(() => remembered(board, panel.id));
-  const [useBrief, setUseBrief] = useState(true);
-  // An encrypted panel's own text is only sent if ticked.
-  const [useCurrent, setUseCurrent] = useState(!!current && !isEncrypted(panel));
+  const ctx = useAiContext(board, panel, panelText, { current: true, extraChars: prompt.length });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ text: string; needsKey?: boolean } | null>(null);
   const [reply, setReply] = useState<AiReply | null>(null);
-  const [showPanels, setShowPanels] = useState(false);
-
-  useEffect(() => {
-    if (!status) void load();
-  }, [status, load]);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !busy && close();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [close, busy]);
-
-  const chosen = sources.filter((s) => picked[s.id] && !s.disabled);
-  const chars = prompt.length + (useBrief ? brief.length : 0) + (useCurrent ? current.length : 0) + chosen.reduce((n, s) => n + s.text.length + s.title.length, 0);
-  const shelves = sources.filter((s) => s.kind === 'shelf');
-  const panels = sources.filter((s) => s.kind === 'panel');
-  const pickedPanels = panels.filter((s) => picked[s.id]).length;
+  useAiDialogBasics(status, load, close, busy);
 
   const generate = async () => {
     if (!prompt.trim() || busy) return;
     setBusy(true);
     setError(null);
     setReply(null);
-    remember(panel.id, picked);
     try {
-      setReply(
-        await aiApi.generate({
-          kind,
-          prompt: prompt.trim(),
-          brief: useBrief ? brief : '',
-          context: chosen.map((s) => ({ title: s.title, text: s.text })),
-          current: useCurrent ? current : '',
-        }),
-      );
+      setReply(await aiApi.generate({ kind, prompt: prompt.trim(), ...ctx.payload() }));
     } catch (e) {
       setError({ text: e instanceof Error ? e.message : 'Something went wrong', needsKey: e instanceof AiError && e.needsKey });
     } finally {
@@ -291,21 +287,11 @@ export function AiGenerateDialog({
     close();
   };
 
-  const noKey = status?.configured && !hasKey(status);
   return (
     <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && !busy && close()}>
       <div className="dialog wide ai-generate" role="dialog" aria-label="Write with AI" data-testid="ai-generate">
         <h2>Write with AI</h2>
-        {status && !status.configured && <p className="muted">AI isn't switched on for this Draggle server yet.</p>}
-        {noKey && (
-          <p>
-            Add an API key for Google Gemini or xAI Grok first.{' '}
-            <button className="link-button" onClick={openSettings}>
-              Open AI settings
-            </button>
-          </p>
-        )}
-        {status?.configured && !noKey && (
+        {aiReady(status, openSettings) || (
           <>
             <textarea
               autoFocus
@@ -317,46 +303,7 @@ export function AiGenerateDialog({
               aria-label={`What should the ${KIND_WORD[kind]} contain?`}
               data-testid="ai-prompt"
             />
-            <div className="ai-context">
-              <div className="menu-label">Context</div>
-              <label className="check" title={brief || 'Set a board brief in Board settings'}>
-                <input type="checkbox" checked={useBrief && !!brief} disabled={!brief} onChange={(e) => setUseBrief(e.target.checked)} />
-                Board brief {brief ? <span className="muted">({brief.length.toLocaleString()} characters)</span> : <span className="muted">(none yet: add one in Board settings)</span>}
-              </label>
-              {current && (
-                <label className="check">
-                  <input type="checkbox" checked={useCurrent} onChange={(e) => setUseCurrent(e.target.checked)} /> This panel's current content
-                  {isEncrypted(panel) && <span className="muted">(encrypted)</span>}
-                </label>
-              )}
-              {shelves.map((s) => (
-                <label key={s.id} className="check">
-                  <input type="checkbox" checked={!!picked[s.id] && !s.disabled} disabled={!!s.disabled} onChange={(e) => setPicked({ ...picked, [s.id]: e.target.checked })} />
-                  Shelf: {s.title} <span className="muted">({s.disabled ? 'empty' : `${s.count} panel${s.count === 1 ? '' : 's'}`})</span>
-                </label>
-              ))}
-              {panels.length > 0 && (
-                <button className="link-button" onClick={() => setShowPanels(!showPanels)}>
-                  {showPanels ? '▾' : '▸'} Other panels on this board{pickedPanels ? ` (${pickedPanels} ticked)` : ''}
-                </button>
-              )}
-              {showPanels && (
-                <div className="ai-panel-picks">
-                  {panels.map((s) => (
-                    <label key={s.id} className="check" title={s.disabled || undefined}>
-                      <input type="checkbox" checked={!!picked[s.id] && !s.disabled} disabled={!!s.disabled} onChange={(e) => setPicked({ ...picked, [s.id]: e.target.checked })} />
-                      {s.title} {s.disabled && <span className="muted">({s.disabled})</span>}
-                    </label>
-                  ))}
-                </div>
-              )}
-              <div className="muted small" data-testid="ai-size">
-                About {approxTokens(chars).toLocaleString()} tokens of input · {modelLabel(status)}{' '}
-                <button className="link-button" onClick={openSettings}>
-                  Change
-                </button>
-              </div>
-            </div>
+            {ctx.ui}
             {!reply && (
               <div className="row ai-go">
                 <button className="primary" disabled={!prompt.trim() || busy} onClick={() => void generate()} data-testid="ai-run">
@@ -383,22 +330,55 @@ export function AiGenerateDialog({
             )}
           </>
         )}
-        {error && (
-          <div className="error">
-            {error.text}{' '}
-            {error.needsKey && (
-              <button className="link-button" onClick={openSettings}>
-                Open AI settings
-              </button>
-            )}
-          </div>
-        )}
+        <AiErrorLine error={error} openSettings={openSettings} />
         <div className="dialog-actions">
           <button onClick={close} disabled={busy}>
             {reply ? 'Discard' : 'Cancel'}
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+// Load the AI status if needed, and close on Escape unless busy.
+export function useAiDialogBasics(status: AiStatus | null, load: () => Promise<void>, close: () => void, busy: boolean) {
+  useEffect(() => {
+    if (!status) void load();
+  }, [status, load]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !busy && close();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [close, busy]);
+}
+
+// A message in place of the dialog's form when AI can't be used yet; null when it can.
+export function aiReady(status: AiStatus | null, openSettings: () => void, job: 'writing' | 'image' = 'writing'): ReactNode | null {
+  if (!status) return <div className="empty">Loading…</div>;
+  if (!status.configured) return <p className="muted">AI isn't switched on for this Draggle server yet.</p>;
+  if (!hasKey(status) || (job === 'image' && !hasImageModel(status)))
+    return (
+      <p>
+        {hasKey(status) ? 'None of your keys can make images yet. Add a Google Gemini or xAI Grok key that can.' : 'Add an API key for Google Gemini or xAI Grok first.'}{' '}
+        <button className="link-button" onClick={openSettings}>
+          Open AI settings
+        </button>
+      </p>
+    );
+  return null;
+}
+
+export function AiErrorLine({ error, openSettings }: { error: { text: string; needsKey?: boolean } | null; openSettings: () => void }) {
+  if (!error) return null;
+  return (
+    <div className="error">
+      {error.text}{' '}
+      {error.needsKey && (
+        <button className="link-button" onClick={openSettings}>
+          Open AI settings
+        </button>
+      )}
     </div>
   );
 }
@@ -434,24 +414,4 @@ function AiPreview({ kind, reply }: { kind: AiKind; reply: AiReply }) {
       </div>
     </div>
   );
-}
-
-// The context ticked last time for this panel, per device.
-function rememberKey(panelId: string) {
-  return `draggle.aiContext.${panelId}`;
-}
-function remembered(board: BoardData, panelId: string): Record<string, boolean> {
-  try {
-    const ids = JSON.parse(localStorage.getItem(rememberKey(panelId)) || '[]') as string[];
-    return Object.fromEntries(ids.filter((id) => board.panels[id]).map((id) => [id, true]));
-  } catch {
-    return {};
-  }
-}
-function remember(panelId: string, picked: Record<string, boolean>) {
-  try {
-    localStorage.setItem(rememberKey(panelId), JSON.stringify(Object.keys(picked).filter((k) => picked[k])));
-  } catch {
-    /* storage unavailable */
-  }
 }
