@@ -1,6 +1,6 @@
 // Flat line icons, one stroke colour (currentColor).
 
-export type IconName = 'list' | 'note' | 'shelf' | 'table' | 'links' | 'image' | 'video' | 'qna' | 'area' | 'widget' | 'search' | 'plus' | 'chevron' | 'back' | 'user' | 'down' | 'more' | 'calendar' | 'lock' | 'key';
+export type IconName = 'list' | 'note' | 'shelf' | 'table' | 'links' | 'image' | 'video' | 'qna' | 'area' | 'widget' | 'search' | 'plus' | 'chevron' | 'back' | 'user' | 'down' | 'more' | 'calendar' | 'lock' | 'key' | 'upload' | 'go' | 'sparkle';
 
 const PATHS: Record<IconName, string> = {
   list: 'm4 7 2 2 3-3M4 15l2 2 3-3M13 8h7M13 16h7',
@@ -22,6 +22,9 @@ const PATHS: Record<IconName, string> = {
   more: 'M5 12h.01M12 12h.01M19 12h.01',
   calendar: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4',
   lock: 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3',
+  upload: 'M12 15V4M7 9l5-5 5 5M4 15v5h16v-5',
+  go: 'M5 12h14M13 6l6 6-6 6',
+  sparkle: 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM19 16v4M17 18h4',
   key: 'M8 14a4 4 0 1 1 0-8 4 4 0 0 1 0 8zM11 11l9 0M17 11v3M20 11v2',
 };
 

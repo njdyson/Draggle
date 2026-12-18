@@ -633,3 +633,67 @@ body:has(.app.narrow) {
   font-size: 17px;
   text-align: left;
 }
+
+/* Image panel on phones: the photo (or a big "Choose a photo" button)
+   first, then the link row. AI lives in the top bar only. */
+.app.narrow .mobile-panel .image-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: auto;
+}
+.app.narrow .mobile-panel .image-frame {
+  order: -1;
+}
+.app.narrow .mobile-panel .image-ai {
+  display: none;
+}
+.app.narrow .mobile-panel .image-pick {
+  min-height: 200px;
+  border-radius: 14px;
+  font-size: 17px;
+  color: var(--m-muted);
+}
+.app.narrow .mobile-panel .image-pick .pick-icon {
+  width: 40px;
+  height: 40px;
+  color: var(--m-teal-text);
+  opacity: 1;
+}
+.app.narrow .mobile-panel .image-pick .pick-desktop {
+  display: none;
+}
+.app.narrow .mobile-panel .image-pick .pick-phone {
+  display: inline;
+}
+.app.narrow .mobile-panel .image-url {
+  gap: 8px;
+}
+.app.narrow .mobile-panel .image-url input {
+  height: 44px;
+  border-radius: 12px;
+  background: var(--m-field);
+  border: 0;
+  padding: 0 14px;
+}
+.app.narrow .mobile-panel .image-url .icon-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 22px;
+  background: var(--m-field);
+  color: var(--m-text);
+}
+.app.narrow .mobile-panel .image-url .icon-btn .m-svg {
+  width: 20px;
+  height: 20px;
+}
+.app.narrow .mobile-panel .image-frame img {
+  border-radius: 12px;
+}
+
+/* The board's own background colour must not show around the phone layout
+   (below the home indicator, behind the status bar). */
+body:has(.app.narrow) {
+  background-color: var(--m-bg) !important;
+  background-image: none !important;
+}

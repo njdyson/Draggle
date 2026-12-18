@@ -2063,3 +2063,35 @@ body:has(.panel.dragging) .widget-frame iframe {
   white-space: pre;
   tab-size: 2;
 }
+
+/* Image panel: icon buttons and an empty state with an icon */
+.image-url .icon-btn {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+.image-url .icon-btn:hover {
+  color: var(--text);
+}
+.image-url .icon-btn .m-svg {
+  width: 18px;
+  height: 18px;
+}
+.image-pick {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.image-pick .pick-icon {
+  width: 28px;
+  height: 28px;
+  opacity: 0.8;
+}
+.image-pick .pick-phone {
+  display: none;
+}

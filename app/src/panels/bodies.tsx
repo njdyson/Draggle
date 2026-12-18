@@ -615,14 +615,16 @@ export function ImageBody({ panel, edit, update }: BodyProps) {
             update({ url: safeUrl(url) });
           }}
         >
-          <input placeholder="Paste image URL" value={url} onChange={(e) => setUrl(e.target.value)} />
-          <button type="submit">Load</button>
-          <button type="button" className="image-upload" onClick={() => void choose()} disabled={busy}>
-            {busy ? 'Uploading…' : 'Upload'}
+          <input placeholder="Paste image link" aria-label="Image link" value={url} onChange={(e) => setUrl(e.target.value)} />
+          <button type="submit" className="icon-btn" title="Load the link" aria-label="Load the link">
+            <Icon name="go" />
+          </button>
+          <button type="button" className="icon-btn image-upload" onClick={() => void choose()} disabled={busy} title="Upload a file" aria-label="Upload a file">
+            <Icon name="upload" />
           </button>
           {aiOn && (
-            <button type="button" className="image-ai" onClick={() => openAiGenerate(panel.id)} title="Generate an image with AI" data-testid="image-ai">
-              ✨ AI
+            <button type="button" className="icon-btn image-ai" onClick={() => openAiGenerate(panel.id)} title="Generate an image with AI" aria-label="Generate an image with AI" data-testid="image-ai">
+              <Icon name="sparkle" />
             </button>
           )}
         </form>
@@ -631,8 +633,16 @@ export function ImageBody({ panel, edit, update }: BodyProps) {
         {src ? (
           <img src={src} alt={panel.title || 'Image'} draggable={false} />
         ) : edit ? (
-          <button className="image-empty image-pick" onClick={() => void choose()} disabled={busy}>
-            {busy ? 'Uploading…' : 'Upload an image, or drop or paste one here'}
+          <button className="image-empty image-pick" onClick={() => void choose()} disabled={busy} aria-label="Upload an image">
+            <Icon name="image" className="pick-icon" />
+            {busy ? (
+              'Uploading…'
+            ) : (
+              <>
+                <span className="pick-desktop">Upload an image, or drop or paste one here</span>
+                <span className="pick-phone">Choose a photo</span>
+              </>
+            )}
           </button>
         ) : (
           <div className="image-empty">No image yet</div>
