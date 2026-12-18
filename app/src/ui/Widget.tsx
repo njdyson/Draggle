@@ -3,8 +3,13 @@ import { create } from 'zustand';
 import { aiApi, AiError, hasKey, useAi, type AiWidgetReply } from '../ai';
 import type { BodyProps } from '../panels/bodies';
 import type { BoardData, Panel } from '../types';
+import { useApp } from '../store';
 import {
+  canLink,
   dataBytes,
+  sourcesForAi,
+  widgetSources,
+  type WidgetSource,
   downloadWidget,
   looksLikeWidget,
   pickHtmlFile,
@@ -23,8 +28,76 @@ import { panelText } from './PanelFrame';
 import { toast } from './Notices';
 
 // Which widget is having its HTML edited by hand. AiHost draws the dialog.
-export const useWidgetUi = create<{ codeFor: string | null }>(() => ({ codeFor: null }));
-export const openWidgetCode = (panelId: string) => useWidgetUi.setState({ codeFor: panelId });
+export const useWidgetUi = create<{ codeFor: string | null; linkFor: string | null }>(() => ({ codeFor: null, linkFor: null }));
+export const openWidgetCode = (panelId: string) => useWidgetUi.setState({ codeFor: panelId, linkFor: null });
+
+export function linkedIds(p: Panel): string[] {
+  return Array.isArray(p.widgetSources) ? p.widgetSources.filter((x): x is string => typeof x === 'string') : [];
+}
+
+// Tick the tables and lists on this board that the widget can read.
+export function SourcePicker({ board, panel, linked, setLinked }: { board: BoardData; panel: Panel; linked: string[]; setLinked: (ids: string[]) => void }) {
+  const options = board.order.map((id) => board.panels[id]).filter((p) => p && p.id !== panel.id && canLink(p));
+  const gone = linked.filter((id) => !board.panels[id]);
+  return (
+    <div className="ai-context widget-sources" data-testid="widget-sources">
+      <div className="menu-label">Live data from this board</div>
+      {options.length === 0 && <div className="muted small">Add a table or list to this board to feed a widget live data, such as a chart of a table.</div>}
+      {options.map((p) => (
+        <label key={p.id} className="check">
+          <input
+            type="checkbox"
+            checked={linked.includes(p.id)}
+            onChange={(e) => setLinked(e.target.checked ? [...linked, p.id] : linked.filter((x) => x !== p.id))}
+          />
+          {p.title || 'Untitled'} <span className="muted">({p.type === 'table' ? 'table' : 'list'})</span>
+        </label>
+      ))}
+      {gone.length > 0 && (
+        <div className="muted small">
+          {gone.length} linked panel{gone.length === 1 ? ' is' : 's are'} no longer on this board.{' '}
+          <button className="link-button" onClick={() => setLinked(linked.filter((id) => board.panels[id]))}>
+            Unlink
+          </button>
+        </div>
+      )}
+      {options.length > 0 && <div className="muted small">The widget can read ticked panels (not change them) and updates when they change.</div>}
+    </div>
+  );
+}
+
+export function WidgetLinkDialog({ board, panel, update, close }: { board: BoardData; panel: Panel; update: (f: Partial<Panel>) => void; close: () => void }) {
+  const [linked, setLinked] = useState<string[]>(() => linkedIds(panel));
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [close]);
+  return (
+    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && close()}>
+      <div className="dialog" role="dialog" aria-label="Linked data" data-testid="widget-link">
+        <h2>Linked data</h2>
+        <SourcePicker board={board} panel={panel} linked={linked} setLinked={setLinked} />
+        <p className="muted small">
+          The widget reads these as <code>draggle.sources</code>. A widget built for different data may need a quick “Change widget with AI” to use them.
+        </p>
+        <div className="dialog-actions">
+          <button onClick={close}>Cancel</button>
+          <button
+            className="primary"
+            onClick={() => {
+              update({ widgetSources: linked });
+              close();
+            }}
+            data-testid="widget-link-save"
+          >
+            Save
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 const DEFAULT_TITLES = new Set(['', 'Widget']);
 
@@ -55,23 +128,46 @@ function useTheme(ref: React.RefObject<HTMLElement | null>): WidgetTheme | null 
 
 // A running widget. The frame is rebuilt only when the HTML changes; data,
 // theme and edit access reach it as messages so it never reloads mid-use.
-export function WidgetFrame({ html, data, edit, onSave, title }: { html: string; data: unknown; edit: boolean; onSave?: (data: unknown) => void; title?: string }) {
+export function WidgetFrame({
+  html,
+  data,
+  edit,
+  onSave,
+  title,
+  sources = [],
+}: {
+  html: string;
+  data: unknown;
+  edit: boolean;
+  onSave?: (data: unknown) => void;
+  title?: string;
+  sources?: WidgetSource[];
+}) {
   const wrap = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const theme = useTheme(wrap);
-  const latest = useRef({ data, edit, theme, onSave });
-  latest.current = { data, edit, theme, onSave };
+  const latest = useRef({ data, edit, theme, onSave, sources });
+  latest.current = { data, edit, theme, onSave, sources };
+  const sourcesJson = JSON.stringify(sources);
+  const knownSources = useRef(sourcesJson);
   // The JSON the frame already has, so echoes of its own saves aren't sent back.
   const known = useRef<string>(JSON.stringify(data ?? null));
 
   const doc = useMemo(
-    () => (theme ? widgetDocument(html, { data: latest.current.data ?? null, theme: latest.current.theme!, edit: latest.current.edit }) : ''),
+    () => (theme ? widgetDocument(html, { data: latest.current.data ?? null, theme: latest.current.theme!, edit: latest.current.edit, sources: latest.current.sources }) : ''),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [html, !!theme],
   );
   useEffect(() => {
     known.current = JSON.stringify(latest.current.data ?? null);
+    knownSources.current = JSON.stringify(latest.current.sources);
   }, [doc]);
+  // Linked tables and lists changed: send the new copy.
+  useEffect(() => {
+    if (sourcesJson === knownSources.current) return;
+    knownSources.current = sourcesJson;
+    frame.current?.contentWindow?.postMessage({ draggle: 'sources', sources: JSON.parse(sourcesJson) }, '*');
+  }, [sourcesJson]);
 
   useEffect(() => {
     const win = frame.current?.contentWindow;
@@ -116,6 +212,8 @@ export function WidgetFrame({ html, data, edit, onSave, title }: { html: string;
 export function WidgetBody({ panel, edit, update }: BodyProps) {
   const html = typeof panel.widgetHtml === 'string' ? panel.widgetHtml : '';
   const aiOn = useAi((s) => !!s.status?.configured && hasKey(s.status));
+  const board = useApp((s) => s.board.local);
+  const sources = useMemo(() => widgetSources(board, panel.widgetSources), [board, panel.widgetSources]);
   // Widgets run code someone wrote, so on boards you can't edit they wait for a click.
   const [run, setRun] = useState(edit);
 
@@ -163,7 +261,7 @@ export function WidgetBody({ panel, edit, update }: BodyProps) {
   }
   return (
     <div className="widget-body">
-      <WidgetFrame html={html} data={panel.widgetData ?? null} edit={edit} title={panel.title} onSave={(widgetData) => update({ widgetData })} />
+      <WidgetFrame html={html} data={panel.widgetData ?? null} edit={edit} title={panel.title} sources={sources} onSave={(widgetData) => update({ widgetData })} />
     </div>
   );
 }
@@ -186,6 +284,8 @@ export function WidgetAiDialog({ panel, board, update, close }: { panel: Panel; 
   const [now, setNow] = useState(0);
   const [error, setError] = useState<{ text: string; needsKey?: boolean } | null>(null);
   const [reply, setReply] = useState<AiWidgetReply | null>(null);
+  const [linked, setLinked] = useState<string[]>(() => linkedIds(panel));
+  const sources = useMemo(() => widgetSources(board, linked), [board, linked]);
   useAiDialogBasics(status, load, close, busy);
   useEffect(() => {
     if (!busy) return;
@@ -202,7 +302,15 @@ export function WidgetAiDialog({ panel, board, update, close }: { panel: Panel; 
     setReply(null);
     try {
       const { brief, context } = ctx.payload();
-      setReply(await aiApi.widget({ prompt: prompt.trim(), brief, context, ...(current ? { current, data: panel.widgetData ?? null } : {}) }));
+      setReply(
+        await aiApi.widget({
+          prompt: prompt.trim(),
+          brief,
+          context,
+          sources: sources.length ? sourcesForAi(sources) : undefined,
+          ...(current ? { current, data: panel.widgetData ?? null } : {}),
+        }),
+      );
     } catch (e) {
       setError({ text: e instanceof Error ? e.message : 'Something went wrong', needsKey: e instanceof AiError && e.needsKey });
     } finally {
@@ -212,8 +320,8 @@ export function WidgetAiDialog({ panel, board, update, close }: { panel: Panel; 
 
   const use = () => {
     if (!reply) return;
-    const before: Partial<Panel> = { widgetHtml: current, title: panel.title };
-    update(widgetFields(panel, reply.html, reply.title));
+    const before: Partial<Panel> = { widgetHtml: current, title: panel.title, widgetSources: linkedIds(panel) };
+    update({ ...widgetFields(panel, reply.html, reply.title), widgetSources: linked });
     toast(current ? 'Widget updated.' : 'Widget added.', { label: 'Undo', run: () => update(before) });
     close();
   };
@@ -244,6 +352,7 @@ export function WidgetAiDialog({ panel, board, update, close }: { panel: Panel; 
                 ))}
               </div>
             )}
+            <SourcePicker board={board} panel={panel} linked={linked} setLinked={setLinked} />
             {ctx.ui}
             {current && <p className="muted small">The widget’s saved data is sent too, so its new version can keep using it.</p>}
             {!reply && (
@@ -257,7 +366,7 @@ export function WidgetAiDialog({ panel, board, update, close }: { panel: Panel; 
             {reply && (
               <div className="ai-preview widget-preview" data-testid="ai-preview">
                 {reply.title && <div className="ai-preview-title">{reply.title}</div>}
-                <WidgetFrame html={reply.html} data={panel.widgetData ?? null} edit={false} title="Preview" />
+                <WidgetFrame html={reply.html} data={panel.widgetData ?? null} edit={false} title="Preview" sources={sources} />
                 <div className="muted small">
                   Preview only: changes here aren’t saved. {reply.usage.input.toLocaleString()} tokens in, {reply.usage.output.toLocaleString()} out
                   {reply.ms ? ` · ${Math.round(reply.ms / 1000)}s` : ''} · {reply.model}
@@ -331,6 +440,7 @@ export function widgetMenu(panel: Panel, update: (f: Partial<Panel>) => void) {
   const html = typeof panel.widgetHtml === 'string' ? panel.widgetHtml : '';
   return {
     editHtml: () => openWidgetCode(panel.id),
+    linkData: () => useWidgetUi.setState({ linkFor: panel.id }),
     exportFile: html ? () => downloadWidget(panel.title || 'widget', html) : null,
     resetData:
       panel.widgetData != null

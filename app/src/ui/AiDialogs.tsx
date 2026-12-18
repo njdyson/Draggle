@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useAiContext } from './AiContext';
 import { AiImageDialog } from './AiImage';
-import { useWidgetUi, WidgetAiDialog, WidgetCodeDialog } from './Widget';
+import { useWidgetUi, WidgetAiDialog, WidgetCodeDialog, WidgetLinkDialog } from './Widget';
 import {
   aiApi,
   aiKindOf,
@@ -36,7 +36,10 @@ export function AiHost({ board }: { board: BoardData }) {
   const panel = generateFor ? board.panels[generateFor] : null;
   const codeFor = useWidgetUi((s) => s.codeFor);
   const codePanel = codeFor ? board.panels[codeFor] : null;
+  const linkFor = useWidgetUi((s) => s.linkFor);
+  const linkPanel = linkFor ? board.panels[linkFor] : null;
   if (codePanel) return <WidgetCodeHost key={codePanel.id} panel={codePanel} />;
+  if (linkPanel) return <WidgetLinkHost key={linkPanel.id} panel={linkPanel} board={board} />;
   if (settings) return <AiSettingsDialog close={() => useAiUi.setState({ settings: false })} />;
   if (panel) return <AiGenerateHost key={panel.id} panel={panel} board={board} />;
   return null;
@@ -66,6 +69,12 @@ function WidgetCodeHost({ panel }: { panel: Panel }) {
   const pv = usePanelView(panel);
   if (!pv.view) return null;
   return <WidgetCodeDialog panel={pv.view} update={pv.update} close={() => useWidgetUi.setState({ codeFor: null })} />;
+}
+
+function WidgetLinkHost({ panel, board }: { panel: Panel; board: BoardData }) {
+  const pv = usePanelView(panel);
+  if (!pv.view) return null;
+  return <WidgetLinkDialog panel={pv.view} board={board} update={pv.update} close={() => useWidgetUi.setState({ linkFor: null })} />;
 }
 
 const KEY_HELP: Record<AiProvider, { url: string; where: string }> = {

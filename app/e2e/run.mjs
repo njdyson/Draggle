@@ -1041,6 +1041,71 @@ if (process.env.E2E_AI) {
     await saved(page);
     await page.locator('.panel-widget').frameLocator('iframe').getByText('Saved {"a":1}').waitFor();
   });
+
+  await test('A widget linked to a table reads it live, and the AI is told its shape', async (newPage) => {
+    const page = await newPage();
+    const email = await register(page);
+    await api(page, 'POST', '/ai.php?action=save_key', { provider: 'google', key: 'test-google-key' });
+    await page.reload();
+    await saved(page);
+    await addPanel(page, 'Table');
+    const table = page.locator('.panel-table');
+    await table.locator('.panel-title').fill('Spending');
+    await table.locator('.panel-title').press('Enter');
+    const head = table.locator('th [contenteditable]').first();
+    await head.click();
+    await page.keyboard.type('Amount');
+    const cell = table.locator('td [contenteditable]').first();
+    await cell.click();
+    await page.keyboard.type('£1,200');
+    await page.keyboard.press('Tab');
+    await page.waitForTimeout(800);
+    await saved(page);
+    await addPanel(page, 'Widget');
+    const widget = page.locator('.panel-widget');
+    await widget.getByTestId('widget-paste').click();
+    await page.getByTestId('widget-code').locator('textarea').fill(
+      '<title>Total</title><div id="t">none</div><script>function show(){var s=draggle.sources[0];document.getElementById("t").textContent=s&&s.type==="table"?"Total "+s.records.reduce(function(n,r){return n+(parseFloat(String(r.Amount||"").replace(/[^0-9.\\-]/g,""))||0)},0):"none"}show();draggle.onSources(show);</script>',
+    );
+    await page.getByTestId('widget-code-save').click();
+    const frame = widget.frameLocator('iframe');
+    await frame.getByText('none').waitFor();
+    await widget.getByLabel('Panel menu').click();
+    await page.getByRole('button', { name: 'Linked data…' }).click();
+    await page.getByTestId('widget-link').getByLabel(/Spending/).check();
+    await page.getByTestId('widget-link-save').click();
+    await frame.getByText('Total 1200').waitFor();
+    // Editing the table updates the widget without a reload.
+    await cell.focus();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type('1500');
+    await page.keyboard.press('Tab');
+    await frame.getByText('Total 1500').waitFor();
+    await saved(page);
+    // And on another device after it catches up.
+    const other = await newPage();
+    await login(other, email);
+    const otherFrame = other.locator('.panel-widget').frameLocator('iframe');
+    await otherFrame.getByText('Total 1500').waitFor();
+    await cell.focus();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type('99');
+    await page.keyboard.press('Tab');
+    await page.waitForTimeout(800);
+    await saved(page);
+    await catchUp(other);
+    await otherFrame.getByText('Total 99').waitFor();
+    // The AI gets the linked table's columns and a sample.
+    await widget.getByLabel('Panel menu').click();
+    await page.getByRole('button', { name: 'Change widget with AI…' }).click();
+    const dlg = page.getByTestId('ai-widget');
+    assert.ok(await dlg.getByTestId('widget-sources').getByLabel(/Spending/).isChecked());
+    await dlg.getByTestId('ai-prompt').fill('Make it a bar chart');
+    await dlg.getByTestId('ai-run').click();
+    await dlg.getByTestId('ai-preview').waitFor({ timeout: 30000 });
+    const text = lastSent().contents[0].parts[0].text;
+    assert.ok(text.includes('<linked_data>') && text.includes('"columns":["Amount"') && /"amount":"99"/i.test(text), 'linked table shape sent');
+  });
 }
 
 await test('on a phone, a shelf can be made and an open panel added to it, with undo', async (newPage) => {

@@ -50,7 +50,7 @@ export function Editable({ value, onCommit, disabled, plain, singleLine, onEnter
   const read = () => {
     const el = ref.current;
     if (!el) return committed.current;
-    return plain ? (el.innerText || '').replace(/\n+$/, '') : clean(el.innerHTML);
+    return plain ? plainText(el).replace(/\n+$/, '') : clean(el.innerHTML);
   };
 
   const commit = () => {
@@ -100,4 +100,17 @@ export function Editable({ value, onCommit, disabled, plain, singleLine, onEnter
       }}
     />
   );
+}
+
+// innerText follows CSS text-transform, so an uppercase-styled table heading
+// would be saved in capitals. Read such text from an untransformed copy.
+function plainText(el: HTMLElement): string {
+  if (getComputedStyle(el).textTransform === 'none') return el.innerText || '';
+  const copy = document.createElement('div');
+  copy.style.cssText = 'position:fixed;left:-9999px;top:0;white-space:pre-wrap;text-transform:none';
+  copy.innerHTML = el.innerHTML;
+  document.body.appendChild(copy);
+  const text = copy.innerText || '';
+  copy.remove();
+  return text;
 }

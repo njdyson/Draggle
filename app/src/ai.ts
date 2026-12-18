@@ -91,7 +91,7 @@ export const aiApi = {
     selection?: string;
   }) => call<AiReply>('generate', req),
   image: (req: { prompt: string; aspect: string; brief?: string; source?: { mime: string; data: string } }) => call<AiImageReply>('image', req),
-  widget: (req: { prompt: string; brief?: string; context?: { title: string; text: string }[]; current?: string; data?: unknown }) => call<AiWidgetReply>('widget', req),
+  widget: (req: { prompt: string; brief?: string; context?: { title: string; text: string }[]; current?: string; data?: unknown; sources?: string }) => call<AiWidgetReply>('widget', req),
 };
 
 export function hasKey(s: AiStatus | null): boolean {
