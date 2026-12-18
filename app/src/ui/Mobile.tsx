@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import type { BoardData, Panel } from '../types';
 import { getLayout } from '../board';
-import { BODIES, PANEL_TYPES } from '../panels/bodies';
+import { bodyFor, PANEL_TYPES, PANEL_TYPES_V2, panelTypesFor, listStyleOf } from '../panels/bodies';
+import { docText } from '../format2';
 import { dispatch } from '../store';
 import { takeOffShelf } from './Shelf';
 import { toPlain } from '../html';
@@ -34,7 +35,7 @@ export function MobileList({ board, edit }: { board: BoardData; edit: boolean })
       {edit && (
         <div className="mobile-add">
           {adding ? (
-            PANEL_TYPES.filter((t) => t.type !== 'shelf').map((t) => (
+            panelTypesFor(board).filter((t) => t.type !== 'shelf').map((t) => (
               <button
                 key={t.type}
                 onClick={() => {
@@ -56,18 +57,18 @@ export function MobileList({ board, edit }: { board: BoardData; edit: boolean })
 }
 
 function summary(p: Panel): string {
-  const type = PANEL_TYPES.find((t) => t.type === p.type)?.label || p.type;
+  const type = [...PANEL_TYPES, ...PANEL_TYPES_V2].find((t) => t.type === p.type)?.label || p.type;
   if (p.todos) {
     const open = p.todos.filter((t) => !t.checked).length;
-    return p.type === 'checklist' ? `${type} · ${open} open` : `${type} · ${p.todos.length} items`;
+    return listStyleOf(p) === 'checklist' ? `${type} · ${open} open` : `${type} · ${p.todos.length} items`;
   }
-  if (p.type === 'note') return `${type} · ${toPlain(p.content).slice(0, 60)}`;
+  if (p.type === 'note') return `${type} · ${(p.doc ? docText(p.doc) : toPlain(p.content)).slice(0, 60)}`;
   if (p.type === 'shelf') return `${type} · ${(p.items || []).length} items`;
   return type;
 }
 
 function MobilePanel({ panel, board, edit, onBack }: { panel: Panel; board: BoardData; edit: boolean; onBack: () => void }) {
-  const Body = BODIES[panel.type];
+  const Body = bodyFor(panel);
   const update = (fields: Partial<Panel>) => dispatch({ type: 'update_content', panelId: panel.id, baseRev: 0, fields });
   return (
     <div className="mobile-panel" style={{ backgroundColor: panel.panelBg || undefined }}>

@@ -1,5 +1,6 @@
 import type { BoardData, Panel, ShelfEntry } from '../types';
 import { getLayout, maxZ, shelfEntryId, withLayout } from '../board';
+import { forBoard } from '../format2';
 import { entryToPanel } from '../legacy';
 import { dispatch } from '../store';
 import { useView } from '../view';
@@ -10,13 +11,16 @@ function entryTitle(e: ShelfEntry): string {
 }
 
 function entryType(e: ShelfEntry): string {
+  const style = e.panel?.item?.style;
+  if (typeof style === 'string' && style !== 'bullets' && style !== 'numbers') return style;
   return e.panel?.type || e.panel?.item?.type || (e.note ? 'note' : e.process ? 'process' : '');
 }
 
 export function takeOffShelf(shelf: Panel, index: number, board: BoardData) {
   const entry = (shelf.items || [])[index];
   if (!entry) return;
-  const panel = entryToPanel(entry);
+  const raw = entryToPanel(entry);
+  const panel = raw ? forBoard(raw, board) : null;
   if (!panel) {
     toast('This shelf item could not be read.');
     return;

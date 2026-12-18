@@ -471,6 +471,121 @@ await test('a note opens full screen and edits there are saved', async (newPage)
   await page.getByText('Written full screen').waitFor();
 });
 
+async function api(page, method, url, body) {
+  return page.evaluate(
+    async ({ method, url, body }) => {
+      const t = localStorage.getItem('authToken');
+      const r = await fetch(url, { method, headers: { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+      return { status: r.status, body: await r.json().catch(() => null) };
+    },
+    { method, url, body },
+  );
+}
+
+await test('upgrading a board converts every panel, keeps the old app out, and can be undone', async (newPage) => {
+  const page = await newPage();
+  await register(page);
+  const L = (left) => ({ left, top: 80, width: 300, height: 260, zIndex: 1 });
+  const items = [
+    { id: 'c1', type: 'checklist', title: 'Jobs', todos: [{ id: 't1', text: 'Done thing', checked: true, date: '13-06-2026', description: '', subtasks: [] }, { id: 't2', text: 'Open thing', checked: false, date: '', description: '', subtasks: [{ id: 's1', text: 'Sub thing', checked: false, dueDate: '', description: '' }] }], layoutDesktop: L(20) },
+    { id: 'l1', type: 'list', title: 'Bullets', listStyle: 'unordered', todos: [{ id: 'b1', text: 'Bullet&nbsp;one', checked: false, subtasks: [] }], layoutDesktop: L(340) },
+    { id: 'p1', type: 'process', title: 'Steps', showNumbers: true, steps: [{ id: 'st1', text: 'First step', description: 'Step detail', time: '09:00' }], layoutDesktop: L(660) },
+    { id: 'n1', type: 'note', title: 'Note', content: '<p>Hello <strong>bold</strong> note</p>', layoutDesktop: L(980) },
+    { id: 'tb', type: 'table', title: 'Table', content: '<tbody><tr><th>Name</th><th>Role</th></tr><tr><td>Ann</td><td>Driver</td></tr></tbody>', layoutDesktop: { ...L(20), top: 400 } },
+    { id: 'sh', type: 'shelf', title: 'Shelf', items: [{ kind: 'note', title: 'Shelved note', note: { id: 'sn', title: 'Shelved note', content: '<p>On the shelf</p>' } }], layoutDesktop: { ...L(340), top: 400 } },
+  ];
+  const created = await api(page, 'POST', '/board.php', { boardTitle: 'Old board', settings: {}, items });
+  const boardId = created.body.boardId;
+  await page.goto(`${APP}?board=${boardId}`);
+  await saved(page);
+  await page.getByText('First step').waitFor();
+  page.on('dialog', (d) => d.accept());
+  await page.getByTestId('board-picker').click();
+  await page.getByTestId('upgrade-board').click();
+  await page.getByText('Board upgraded').waitFor();
+  await saved(page);
+  const data = await boardJson(page);
+  const by = Object.fromEntries(data.items.map((p) => [p.id, p]));
+  assert.equal(data.settings.format, 2);
+  assert.deepEqual([by.c1.type, by.c1.style, by.l1.style, by.p1.style], ['list', 'checklist', 'bullets', 'process']);
+  assert.equal(by.c1.todos[0].date, '2026-06-13');
+  assert.equal(by.p1.todos[0].time, '09:00');
+  assert.ok(by.n1.doc && !by.n1.content);
+  assert.equal(by.tb.columns.length, 2);
+  assert.equal(by.sh.items[0].panel.item.doc.type, 'doc');
+  assert.equal(by.c1.layoutDesktop.left, 20, 'positions kept');
+  // Everything still shows.
+  for (const text of ['Done thing', 'Sub thing', 'Bullet one', 'First step', 'Step detail', 'bold', 'Ann', 'Driver', 'Shelved note']) await page.getByText(text, { exact: false }).first().waitFor();
+  assert.equal(await page.locator('.panel-note .note-doc').count(), 1);
+  // The old app cannot overwrite it.
+  const put = await api(page, 'PUT', `/board.php?id=${boardId}`, { boardTitle: 'Old board', settings: {}, items: [] });
+  assert.equal(put.status, 409);
+  // Edit the new note and table, add a List, switch its style.
+  await page.locator('.panel-note .note-doc').click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' plus more');
+  const cell = page.locator('.data-table.grid td .editable').first();
+  await cell.click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' Smith');
+  await page.getByRole('button', { name: '+ Panel' }).click();
+  assert.equal(await page.locator('.tb-menu').getByRole('button', { name: 'Checklist', exact: true }).count(), 0);
+  await page.locator('.tb-menu').getByRole('button', { name: 'List', exact: true }).click();
+  const list = page.locator('.panel').last();
+  await addTodo(list, 'New item');
+  await list.getByLabel('Panel menu').click();
+  await page.locator('.menu-styles').getByRole('button', { name: 'Numbers' }).click();
+  await saved(page);
+  const after = await boardJson(page);
+  const a = Object.fromEntries(after.items.map((p) => [p.id, p]));
+  assert.match(JSON.stringify(a.n1.doc), /plus more/);
+  assert.equal(Object.values(a.tb.rows[0].cells)[0], 'Ann Smith');
+  const newList = after.items.find((p) => p.todos?.some((t) => t.text === 'New item'));
+  assert.equal(newList.style, 'numbers');
+  // Undo.
+  await page.getByTestId('board-picker').click();
+  await page.getByTestId('undo-upgrade').click();
+  await page.getByText('Upgrade undone').waitFor();
+  await saved(page);
+  const undone = await boardJson(page);
+  const u = Object.fromEntries(undone.items.map((p) => [p.id, p]));
+  assert.equal(u.c1.type, 'checklist');
+  assert.equal(u.n1.content, '<p>Hello <strong>bold</strong> note</p>');
+  assert.equal(u.p1.steps[0].text, 'First step');
+  assert.ok(!undone.settings.format);
+  await page.getByText('First step').waitFor();
+  await page.getByTestId('board-picker').click();
+  assert.equal(await page.getByTestId('upgrade-board').count(), 1);
+});
+
+await test('on an upgraded board, a panel restored from the archive is converted', async (newPage) => {
+  const page = await newPage();
+  await register(page);
+  const items = [{ id: 'c9', type: 'checklist', title: 'Old list', todos: [{ id: 'x', text: 'Archived item', checked: false, subtasks: [] }], layoutDesktop: { left: 20, top: 80, width: 300, height: 200, zIndex: 1 } }];
+  const created = await api(page, 'POST', '/board.php', { boardTitle: 'B', settings: {}, items });
+  const boardId = created.body.boardId;
+  // Archive it before the upgrade, so it comes back in the old shape.
+  await api(page, 'POST', `/sync.php?board=${boardId}`, { ops: [{ opId: `arch-${Date.now()}`, type: 'archive_panel', panelId: 'c9' }] });
+  await page.goto(`${APP}?board=${boardId}`);
+  await saved(page);
+  page.on('dialog', (d) => d.accept());
+  await page.getByTestId('board-picker').click();
+  await page.getByTestId('upgrade-board').click();
+  await page.getByText('Board upgraded').waitFor();
+  await page.getByTestId('board-picker').click();
+  await page.getByTestId('open-archive').click();
+  await page.getByRole('button', { name: 'Restore here' }).first().click();
+  await page.getByRole('button', { name: 'Close' }).click();
+  await page.getByText('Archived item').waitFor();
+  await saved(page);
+  await page.waitForTimeout(500);
+  await saved(page);
+  const data = await boardJson(page);
+  const p = data.items.find((x) => x.id === 'c9');
+  assert.equal(p.type, 'list');
+  assert.equal(p.style, 'checklist');
+});
+
 await browser.close();
 const failed = results.filter(([, ok]) => !ok).length;
 console.log(`\n${results.length} tests, ${failed} failed`);

@@ -101,7 +101,10 @@ export function applyOp(b: BoardData, op: Op): BoardData {
     case 'update_content': {
       const p = b.panels[op.panelId];
       if (!p) return b;
-      return putPanel(b, { ...p, ...contentFields(op.fields) });
+      // A field sent as null is removed (used when a panel changes shape).
+      const next: Record<string, unknown> = { ...p, ...contentFields(op.fields) };
+      for (const [k, v] of Object.entries(op.fields)) if (v === null) delete next[k];
+      return putPanel(b, next as Panel);
     }
     case 'update_layout': {
       const p = b.panels[op.panelId];

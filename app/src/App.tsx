@@ -7,6 +7,7 @@ import { MobileList } from './ui/Mobile';
 import { Toolbar } from './ui/Toolbar';
 import { Notices } from './ui/Notices';
 import { api } from './api';
+import { convertStrays } from './upgrade';
 
 function useNarrow() {
   const q = '(max-width: 800px)';
@@ -52,6 +53,11 @@ export function App() {
     if (!had && board.local) fitToWindow(board.local, window.innerWidth, window.innerHeight - 48);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [board.boardId, !!board.local]);
+
+  // Upgraded boards convert anything that arrives in an old shape.
+  useEffect(() => {
+    convertStrays(board.local, board.boardId, board.access.edit);
+  }, [board.local, board.boardId, board.access.edit]);
 
   const local = board.local;
   const s = local?.settings || {};

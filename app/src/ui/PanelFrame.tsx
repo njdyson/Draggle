@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type PointerEvent as RPointerEvent, type R
 import { createPortal } from 'react-dom';
 import type { BoardData, Layout, Panel } from '../types';
 import { clampLayout, getLayout, maxZ, shelfEntryId, stripMeta, withFreshIds } from '../board';
-import { BODIES } from '../panels/bodies';
+import { bodyFor, listStyleOf } from '../panels/bodies';
+import { docText, LIST_STYLES } from '../format2';
 import { ShelfBody } from './Shelf';
 import { dispatch, useApp } from '../store';
 import { useView } from '../view';
@@ -159,7 +160,7 @@ export function PanelFrame({ panel, board, edit, opacity }: Props) {
     window.addEventListener('pointercancel', up);
   };
 
-  const Body = BODIES[panel.type];
+  const Body = bodyFor(panel);
   const bg = panel.panelBg || undefined;
 
   return (
@@ -354,9 +355,18 @@ function PanelMenu({ panel, board, edit, close, update }: { panel: Panel; board:
             }),
           )}
           {panel.type !== 'shelf' && item('Save as template', () => void saveAsTemplate(panel))}
-          {panel.type === 'list' && item(panel.listStyle === 'unordered' ? 'Numbered list' : 'Bulleted list', () => update({ listStyle: panel.listStyle === 'unordered' ? 'ordered' : 'unordered' }))}
-          {panel.type === 'checklist' && item('Remove completed', () => update({ todos: (panel.todos || []).filter((t) => !t.checked) }))}
-          {panel.type === 'process' && item(panel.showNumbers === false ? 'Show numbers' : 'Hide numbers', () => update({ showNumbers: panel.showNumbers === false }))}
+          {typeof panel.style === 'string' && (
+            <div className="menu-styles" role="group" aria-label="List style">
+              {LIST_STYLES.map((st) => (
+                <button key={st.style} className={panel.style === st.style ? 'current' : ''} onClick={() => (update({ style: st.style }), close())}>
+                  {st.label}
+                </button>
+              ))}
+            </div>
+          )}
+          {panel.type === 'list' && !panel.style && item(panel.listStyle === 'unordered' ? 'Numbered list' : 'Bulleted list', () => update({ listStyle: panel.listStyle === 'unordered' ? 'ordered' : 'unordered' }))}
+          {listStyleOf(panel) === 'checklist' && (panel.type === 'checklist' || panel.type === 'list') && item('Remove completed', () => update({ todos: (panel.todos || []).filter((t) => !t.checked) }))}
+          {(panel.type === 'process' || panel.style === 'process') && item(panel.showNumbers === false ? 'Show numbers' : 'Hide numbers', () => update({ showNumbers: panel.showNumbers === false }))}
           {panel.type === 'image' && item(panel.hideUrl ? 'Show image address' : 'Hide image address', () => update({ hideUrl: !panel.hideUrl }))}
           {panel.type === 'image' && item(panel.hideCaption ? 'Show caption' : 'Hide caption', () => update({ hideCaption: !panel.hideCaption }))}
           {panel.type !== 'shelf' && item(panel.contentLocked ? 'Unlock content' : 'Lock content', () => update({ contentLocked: !panel.contentLocked }))}
@@ -439,8 +449,20 @@ function LockedOverlay({ onUnlock }: { onUnlock: () => void }) {
 
 export function panelText(p: Panel): string {
   const lines: string[] = [p.title || ''];
-  if (p.todos) for (const t of p.todos) lines.push(`${p.type === 'checklist' ? (t.checked ? '[x] ' : '[ ] ') : '- '}${toPlain(t.text)}`);
+  const style = p.todos ? listStyleOf(p) : null;
+  if (p.todos)
+    p.todos.forEach((t, i) =>
+      lines.push(
+        `${style === 'checklist' ? (t.checked ? '[x] ' : '[ ] ') : style === 'bullets' ? '- ' : `${i + 1}. `}${toPlain(t.text)}${t.time ? ` (${t.time})` : ''}${t.description ? ` - ${t.description}` : ''}`,
+      ),
+    );
   if (p.content && p.type === 'note') lines.push(toPlain(p.content));
+  if (p.doc) lines.push(docText(p.doc));
+  if (Array.isArray(p.columns) && Array.isArray(p.rows)) {
+    const cols = p.columns;
+    if (cols.some((c) => c.name)) lines.push(cols.map((c) => c.name).join('\t'));
+    for (const r of p.rows) lines.push(cols.map((c) => r.cells[c.id] || '').join('\t'));
+  } else if (p.type === 'table' && p.content) lines.push(toPlain(p.content));
   if (p.steps) p.steps.forEach((s, i) => lines.push(`${i + 1}. ${s.text || ''}${s.time ? ` (${s.time})` : ''}${s.description ? ` - ${s.description}` : ''}`));
   if (p.qa) p.qa.forEach((q) => lines.push(`Q: ${q.question || ''}\nA: ${q.answer || ''}`));
   if (p.links) p.links.forEach((l) => lines.push(`${l.title || ''} ${l.url || ''}`.trim()));

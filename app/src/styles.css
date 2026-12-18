@@ -444,7 +444,7 @@ li:hover > div > .row-actions,
   padding-left: 1.6em;
   list-style: decimal;
 }
-.todo-list:not(.ordered):not(.checks) {
+.todo-list:not(.ordered):not(.checks):not(.process) {
   padding-left: 1.2em;
   list-style: disc;
 }
@@ -934,4 +934,113 @@ li:hover > div > .row-actions,
   100% {
     box-shadow: 0 0 0 0 transparent;
   }
+}
+
+/* Format 2 panels */
+.todo-list.process {
+  padding-left: 0;
+  list-style: none;
+}
+.todo-list.process > .todo {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+.todo-list.process .todo-text {
+  font-weight: 600;
+}
+.todo-list.process .step-desc {
+  padding-left: 0;
+}
+.todo-list.process .step-no + .todo-text ~ .step-desc,
+.todo-list.process .todo-row:has(.step-no) + .step-desc {
+  padding-left: 2.1em;
+}
+.todo > .step-desc {
+  margin-left: 22px;
+}
+.todo-list.process > .todo > .step-desc {
+  margin-left: 0;
+}
+.due {
+  cursor: default;
+}
+.due[title] {
+  cursor: pointer;
+}
+.due-clear {
+  padding: 0 0 0 3px;
+  color: var(--muted);
+  opacity: 0;
+}
+.due:hover .due-clear {
+  opacity: 1;
+}
+.date-input {
+  font-size: 12px;
+  padding: 0 2px;
+}
+.menu-styles {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+  padding: 2px 0 4px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 4px;
+}
+.menu-styles button {
+  text-align: center;
+  padding: 4px 6px;
+  border-radius: 4px;
+}
+.note-tools button.active {
+  background: rgba(127, 127, 127, 0.22);
+  border-radius: 4px;
+}
+.note-doc {
+  outline: none;
+  min-height: 3em;
+}
+.note-doc h2,
+.note-doc h3 {
+  margin: 0.4em 0 0.3em;
+}
+.note-doc ul,
+.note-doc ol {
+  padding-left: 1.4em;
+  margin: 0 0 0.4em;
+}
+.note-doc li p {
+  margin: 0;
+}
+.note-body > .tiptap,
+.note-body > div:has(> .note-doc) {
+  flex: 1;
+}
+.data-table.grid th,
+.data-table.grid td {
+  position: relative;
+}
+.data-table.grid .editable {
+  display: block;
+  min-height: 1.2em;
+}
+.cell-remove {
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding: 0 4px;
+  font-size: 12px;
+  color: var(--muted);
+  opacity: 0;
+}
+th:hover > .cell-remove,
+tr:hover .row-remove {
+  opacity: 1;
+}
+.row-remove {
+  right: -18px;
+}
+.data-table.grid {
+  margin-right: 18px;
+  width: calc(100% - 18px);
 }

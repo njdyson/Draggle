@@ -157,6 +157,20 @@ function appendText(&$parts, $value)
     }
 }
 
+// Text of a note saved by the new app's editor (a tree of nodes with "text").
+function extractDocText($node)
+{
+    if (!is_array($node)) return '';
+    $out = isset($node['text']) && is_string($node['text']) ? $node['text'] : '';
+    if (is_array($node['content'] ?? null)) {
+        foreach ($node['content'] as $child) {
+            $t = extractDocText($child);
+            if ($t !== '') $out .= ($out === '' ? '' : ' ') . $t;
+        }
+    }
+    return $out;
+}
+
 function extractBoardSearchText(array $payload)
 {
     $parts = [];
@@ -173,8 +187,18 @@ function extractBoardSearchText(array $payload)
         $type = $item['type'] ?? '';
         if ($type === 'note') {
             appendText($parts, $item['content'] ?? '');
+            if (is_array($item['doc'] ?? null)) {
+                appendText($parts, extractDocText($item['doc']));
+            }
         } elseif ($type === 'table') {
             appendText($parts, $item['content'] ?? '');
+            foreach (['columns', 'rows'] as $key) {
+                if (is_array($item[$key] ?? null)) {
+                    array_walk_recursive($item[$key], function ($v, $k) use (&$parts) {
+                        if (is_string($v) && $k !== 'id') appendText($parts, $v);
+                    });
+                }
+            }
         } elseif ($type === 'checklist' || $type === 'list') {
             $todos = $item['todos'] ?? [];
             if (is_array($todos)) {
@@ -182,6 +206,7 @@ function extractBoardSearchText(array $payload)
                     if (!is_array($todo)) continue;
                     appendText($parts, $todo['text'] ?? '');
                     appendText($parts, $todo['description'] ?? '');
+                    appendText($parts, $todo['time'] ?? '');
                     $subs = $todo['subtasks'] ?? [];
                     if (is_array($subs)) {
                         foreach ($subs as $sub) {
@@ -367,6 +392,7 @@ switch ($method) {
         $payload = readJsonBody();
         $payload['boardId'] = $id;
         ensureBoardEditorForWrite($db, $table, $id, $user);
+        refuseIfUpgraded($db, $table, $id);
         persistBoard($db, $table, $id, $payload, true, $user);
         updateLastBoardId($db, $user['id'], $id);
         respond(200, ['boardId' => $id, 'revision' => getBoardRevision($db, $table, $id)]);
@@ -410,6 +436,18 @@ function readJsonBody()
         respond(400, ['error' => 'Invalid JSON payload']);
     }
     return is_array($data) ? $data : [];
+}
+
+// Boards upgraded for the new app (format 2) hold panel shapes this app
+// cannot show, so a whole-board save from it would wipe them.
+function refuseIfUpgraded(PDO $db, $table, $id)
+{
+    $stmt = $db->prepare("SELECT data FROM {$table} WHERE id = :id LIMIT 1");
+    $stmt->execute([':id' => $id]);
+    $data = json_decode((string) $stmt->fetchColumn(), true);
+    if (is_array($data) && (int) ($data['settings']['format'] ?? 1) >= 2) {
+        respond(409, ['error' => 'This board has been upgraded for the new version of Draggle. Open it at draggle.app/next/ to edit it.', 'upgraded' => true]);
+    }
 }
 
 function persistBoard(PDO $db, $table, $id, array $payload, $isUpdate, $user)
@@ -1375,6 +1413,7 @@ function handleMovePanel(PDO $db, $table, $user)
     }
 
     ensureBoardEditorForWrite($db, $table, $targetBoardId, $user);
+    refuseIfUpgraded($db, $table, $targetBoardId);
 
     // Regenerate IDs to prevent collisions
     regeneratePanelIds($panelData);

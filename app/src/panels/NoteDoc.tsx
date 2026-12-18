@@ -1,0 +1,113 @@
+import { useEffect, useRef } from 'react';
+import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
+import type { JSONContent } from '@tiptap/core';
+import { NOTE_EXTENSIONS } from '../format2';
+import { safeUrl } from '../html';
+import type { BodyProps } from './bodies';
+
+// A format 2 note: an editor document saved as JSON. Like Editable, it
+// takes new content from the board only while it is not focused, commits
+// on blur and after a short pause, and commits as the page goes away.
+export default function NoteDocBody({ panel, edit, update }: BodyProps) {
+  const committed = useRef<string>(JSON.stringify(panel.doc ?? null));
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const updateRef = useRef(update);
+  updateRef.current = update;
+
+  const editor = useEditor({
+    extensions: NOTE_EXTENSIONS,
+    content: (panel.doc as JSONContent) || { type: 'doc', content: [{ type: 'paragraph' }] },
+    editable: edit,
+    editorProps: { attributes: { class: 'note-text note-doc', 'aria-label': 'Note' } },
+    onUpdate: () => {
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = setTimeout(() => commitRef.current(), 800);
+    },
+    onBlur: () => commitRef.current(),
+  });
+
+  const commit = () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    if (!editor || editor.isDestroyed) return;
+    const doc = editor.getJSON();
+    const json = JSON.stringify(doc);
+    if (json !== committed.current) {
+      committed.current = json;
+      updateRef.current({ doc });
+    }
+  };
+  const commitRef = useRef(commit);
+  commitRef.current = commit;
+
+  // Content from elsewhere (another device, undo of an upgrade).
+  useEffect(() => {
+    if (!editor || editor.isDestroyed || editor.isFocused) return;
+    const json = JSON.stringify(panel.doc ?? null);
+    if (json === committed.current) return;
+    committed.current = json;
+    editor.commands.setContent((panel.doc as JSONContent) || { type: 'doc', content: [] }, { emitUpdate: false });
+  }, [editor, panel.doc]);
+
+  useEffect(() => {
+    editor?.setEditable(edit);
+  }, [editor, edit]);
+
+  useEffect(() => {
+    const flush = () => timer.current && commitRef.current();
+    window.addEventListener('pagehide', flush);
+    window.addEventListener('beforeunload', flush);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      window.removeEventListener('beforeunload', flush);
+      flush();
+    };
+  }, []);
+
+  const state = useEditorState({
+    editor,
+    selector: ({ editor: e }) =>
+      e
+        ? {
+            bold: e.isActive('bold'),
+            italic: e.isActive('italic'),
+            underline: e.isActive('underline'),
+            bullets: e.isActive('bulletList'),
+            numbers: e.isActive('orderedList'),
+            heading: e.isActive('heading'),
+            link: e.isActive('link'),
+          }
+        : null,
+  });
+
+  if (!editor) return null;
+  const chain = () => editor.chain().focus();
+  const tool = (label: string, title: string, active: boolean | undefined, run: () => void) => (
+    <button title={title} className={active ? 'active' : ''} onClick={run}>
+      {label}
+    </button>
+  );
+  return (
+    <div className="note-body">
+      {edit && (
+        <div className="note-tools" onMouseDown={(e) => e.preventDefault()}>
+          {tool('B', 'Bold', state?.bold, () => chain().toggleBold().run())}
+          {tool('I', 'Italic', state?.italic, () => chain().toggleItalic().run())}
+          {tool('U', 'Underline', state?.underline, () => chain().toggleUnderline().run())}
+          {tool('•', 'Bulleted list', state?.bullets, () => chain().toggleBulletList().run())}
+          {tool('1.', 'Numbered list', state?.numbers, () => chain().toggleOrderedList().run())}
+          {tool('H', 'Heading', state?.heading, () => chain().toggleHeading({ level: 3 }).run())}
+          {tool('🔗', 'Link', state?.link, () => {
+            if (editor.isActive('link')) {
+              chain().unsetLink().run();
+              return;
+            }
+            const url = safeUrl(window.prompt('Link address') || '');
+            if (url) chain().extendMarkRange('link').setLink({ href: url }).run();
+          })}
+        </div>
+      )}
+      <EditorContent editor={editor} />
+    </div>
+  );
+}
