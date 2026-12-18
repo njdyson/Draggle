@@ -174,8 +174,8 @@ export function PanelFrame({ panel, board, edit, opacity }: Props) {
         width: shown.width,
         height: shown.height,
         zIndex: temp ? 100000 : shown.zIndex,
-        backgroundColor: bg,
-        opacity: panel.type === 'image' ? 1 : opacity,
+        // Opacity applies to the panel's background only, so text stays crisp.
+        backgroundColor: panel.type === 'image' && !bg ? undefined : `color-mix(in srgb, ${bg || 'var(--panel)'} ${Math.round(Math.min(1, Math.max(0.3, opacity)) * 100)}%, transparent)`,
         ...(bg ? { ['--row-bg' as string]: bg } : {}),
       }}
       onPointerDownCapture={(e) => {
