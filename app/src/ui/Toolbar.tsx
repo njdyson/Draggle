@@ -60,6 +60,29 @@ export function Toolbar({ board, mobile }: { board: BoardData; mobile: boolean }
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  // Close a toolbar menu when tapping or clicking anywhere outside it
+  // (mouse users also get onMouseLeave). On touch screens the tap that
+  // closes the menu is swallowed, so it doesn't also open whatever was
+  // underneath.
+  useEffect(() => {
+    if (open !== 'boards' && open !== 'add' && open !== 'user') return;
+    const swallow = (e: Event) => {
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as Element | null;
+      if (t?.closest?.('.tb-menu, [data-menu-toggle]')) return;
+      setOpen(null);
+      if (e.pointerType !== 'mouse') {
+        window.addEventListener('click', swallow, { capture: true, once: true });
+        setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 600);
+      }
+    };
+    document.addEventListener('pointerdown', onDown, true);
+    return () => document.removeEventListener('pointerdown', onDown, true);
+  }, [open]);
+
   const setZoomCentered = (z: number) => {
     const v = useView.getState();
     const vw = window.innerWidth;
@@ -73,7 +96,7 @@ export function Toolbar({ board, mobile }: { board: BoardData; mobile: boolean }
   return (
     <header className="toolbar">
       <div className="tb-left">
-        <button className="tb-board" onClick={() => setOpen(open === 'boards' ? null : 'boards')} data-testid="board-picker">
+        <button className="tb-board" data-menu-toggle onClick={() => setOpen(open === 'boards' ? null : 'boards')} data-testid="board-picker">
           {board.title || 'Untitled board'} ▾
         </button>
         {open === 'boards' && (
@@ -174,7 +197,7 @@ export function Toolbar({ board, mobile }: { board: BoardData; mobile: boolean }
         )}
         {access.edit && !mobile && (
           <span className="tb-add">
-            <button onClick={() => setOpen(open === 'add' ? null : 'add')} title="New panel">
+            <button data-menu-toggle onClick={() => setOpen(open === 'add' ? null : 'add')} title="New panel">
               + Panel
             </button>
             {open === 'add' && (
@@ -216,7 +239,7 @@ export function Toolbar({ board, mobile }: { board: BoardData; mobile: boolean }
           </span>
         )}
         <SyncBadge />
-        <button className="tb-user" onClick={() => setOpen(open === 'user' ? null : 'user')} aria-label="Account">
+        <button className="tb-user" data-menu-toggle onClick={() => setOpen(open === 'user' ? null : 'user')} aria-label="Account">
           ☰
         </button>
         {open === 'user' && (
