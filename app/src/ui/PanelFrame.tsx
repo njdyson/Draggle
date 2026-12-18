@@ -11,6 +11,8 @@ import { api } from '../api';
 import { toast } from './Notices';
 import { toPlain } from '../html';
 import { saveAsTemplate } from './Dialogs';
+import { pickImage, uploadImage } from '../upload';
+import { safeUrl } from '../html';
 
 const SNAP = 8; // screen pixels
 const GAP = 10; // board pixels between snapped panels
@@ -77,6 +79,11 @@ export function PanelFrame({ panel, board, edit, opacity }: Props) {
   const [, force] = useState(0);
   const shown = temp || layout;
   const isShelf = panel.type === 'shelf';
+  const isArea = panel.type === 'area';
+  const editAreas = useView((s) => s.editAreas);
+  // Areas are part of the background: no buttons and click-through, unless
+  // "Edit areas" is switched on in the board menu.
+  if (isArea && !(edit && editAreas)) return <AreaBackdrop panel={panel} layout={layout} />;
   const locked = !!panel.contentLocked && !unlocked.has(panel.id);
 
   const update = (fields: Partial<Panel>) => dispatch({ type: 'update_content', panelId: panel.id, baseRev: 0, fields });
@@ -85,6 +92,7 @@ export function PanelFrame({ panel, board, edit, opacity }: Props) {
     board.order.filter((id) => id !== panel.id).map((id) => getLayout(board.panels[id]));
 
   const bringToFront = () => {
+    if (isArea) return; // areas stay behind; their order is set from the menu
     const top = maxZ(board);
     if (edit && layout.zIndex < top) dispatch({ type: 'update_layout', panelId: panel.id, layout: { zIndex: top + 1 } });
   };
@@ -123,7 +131,7 @@ export function PanelFrame({ panel, board, edit, opacity }: Props) {
       if (!ev.altKey) next = snapLayout(next, otherLayouts, zoom, mode);
       last = clampLayout(next);
       setTemp(last);
-      if (mode === 'move' && !isShelf) {
+      if (mode === 'move' && !isShelf && !isArea) {
         zone = shelfZoneAt(ev.clientX, ev.clientY);
         const v = useView.getState();
         setDrag({ panelId: panel.id, x: v.panX + ev.clientX / zoom, y: v.panY + ev.clientY / zoom });
@@ -149,7 +157,7 @@ export function PanelFrame({ panel, board, edit, opacity }: Props) {
       dispatch({
         type: 'update_layout',
         panelId: panel.id,
-        layout: { left: final.left, top: final.top, width: final.width, height: final.height, zIndex: layout.zIndex < top ? top + 1 : layout.zIndex },
+        layout: { left: final.left, top: final.top, width: final.width, height: final.height, zIndex: isArea || layout.zIndex >= top ? layout.zIndex : top + 1 },
       });
       // Keep showing the dragged position until the store has it.
       requestAnimationFrame(() => setTemp(null));
@@ -165,7 +173,7 @@ export function PanelFrame({ panel, board, edit, opacity }: Props) {
 
   return (
     <div
-      className={`panel panel-${panel.type} ${temp ? 'dragging' : ''}`}
+      className={`panel panel-${panel.type} ${temp ? 'dragging' : ''} ${isArea ? 'area-editing' : ''}`}
       data-panel-id={panel.id}
       data-testid={`panel-${panel.id}`}
       style={{
@@ -173,9 +181,9 @@ export function PanelFrame({ panel, board, edit, opacity }: Props) {
         top: shown.top,
         width: shown.width,
         height: shown.height,
-        zIndex: temp ? 100000 : shown.zIndex,
-        backgroundColor: bg,
-        opacity: panel.type === 'image' ? 1 : opacity,
+        zIndex: temp ? 100000 : isArea ? 0 : shown.zIndex,
+        ...(isArea ? areaBackground(panel) : { backgroundColor: bg }),
+        opacity: panel.type === 'image' || isArea ? 1 : opacity,
         ...(bg ? { ['--row-bg' as string]: bg } : {}),
       }}
       onPointerDownCapture={(e) => {
@@ -199,7 +207,7 @@ export function PanelFrame({ panel, board, edit, opacity }: Props) {
             if (v !== (panel.title || '')) update({ title: v });
           }}
         />
-        {!isShelf && (
+        {!isShelf && !isArea && (
           <button className="panel-expand-button" aria-label="Open full screen" title="Open full screen" onClick={() => setFocused(true)}>
             ⤢
           </button>
@@ -210,7 +218,7 @@ export function PanelFrame({ panel, board, edit, opacity }: Props) {
         {menu && <PanelMenu panel={panel} board={board} edit={edit} close={() => setMenu(false)} update={update} />}
       </div>
       <div className="panel-body">
-        {locked ? (
+        {isArea ? null : locked ? (
           <LockedOverlay
             onUnlock={() => {
               unlocked.add(panel.id);
@@ -355,7 +363,8 @@ function PanelMenu({ panel, board, edit, close, update }: { panel: Panel; board:
               panel: { ...withFreshIds(panel), title: `${panel.title || ''} copy`.trim(), layoutDesktop: { ...l, left: l.left + 30, top: l.top + 30, zIndex: maxZ(board) + 1 } },
             }),
           )}
-          {panel.type !== 'shelf' && item('Save as template', () => void saveAsTemplate(panel))}
+          {panel.type !== 'shelf' && panel.type !== 'area' && item('Save as template', () => void saveAsTemplate(panel))}
+          {panel.type === 'area' && <AreaMenuItems panel={panel} board={board} update={update} item={item} />}
           {typeof panel.style === 'string' && (
             <div className="menu-styles" role="group" aria-label="List style">
               {LIST_STYLES.map((st) => (
@@ -370,7 +379,7 @@ function PanelMenu({ panel, board, edit, close, update }: { panel: Panel; board:
           {(panel.type === 'process' || panel.style === 'process') && item(panel.showNumbers === false ? 'Show numbers' : 'Hide numbers', () => update({ showNumbers: panel.showNumbers === false }))}
           {panel.type === 'image' && item(panel.hideUrl ? 'Show image address' : 'Hide image address', () => update({ hideUrl: !panel.hideUrl }))}
           {panel.type === 'image' && item(panel.hideCaption ? 'Show caption' : 'Hide caption', () => update({ hideCaption: !panel.hideCaption }))}
-          {panel.type !== 'shelf' && item(panel.contentLocked ? 'Unlock content' : 'Lock content', () => update({ contentLocked: !panel.contentLocked }))}
+          {panel.type !== 'shelf' && panel.type !== 'area' && item(panel.contentLocked ? 'Unlock content' : 'Lock content', () => update({ contentLocked: !panel.contentLocked }))}
           <div className="menu-swatches">
             {COLOURS.map((c) => (
               <button
@@ -407,6 +416,7 @@ function PanelMenu({ panel, board, edit, close, update }: { panel: Panel; board:
             </div>
           )}
           {panel.type !== 'shelf' &&
+            panel.type !== 'area' &&
             item('Archive panel', () => {
               dispatch({ type: 'archive_panel', panelId: panel.id });
               toast(`Archived "${panel.title || 'panel'}". Find it under Archive in the board menu.`);
@@ -469,4 +479,53 @@ export function panelText(p: Panel): string {
   if (p.links) p.links.forEach((l) => lines.push(`${l.title || ''} ${l.url || ''}`.trim()));
   if (p.type === 'image') lines.push(p.url || '');
   return lines.filter(Boolean).join('\n');
+}
+
+// How an Area looks: a tint of its colour, or its image.
+function areaBackground(panel: Panel): Record<string, string | undefined> {
+  const src = safeUrl(panel.url);
+  const colour = panel.panelBg || '#3a4a5e';
+  return {
+    backgroundColor: `color-mix(in srgb, ${colour} 45%, transparent)`,
+    backgroundImage: src ? `url("${src.replace(/["\\]/g, '')}")` : undefined,
+    backgroundSize: panel.fit === 'contain' ? 'contain' : 'cover',
+    backgroundPosition: 'center',
+    backgroundRepeat: 'no-repeat',
+  };
+}
+
+// A locked Area: drawn behind everything and ignores the mouse, so the board
+// can be panned and panels placed on top of it.
+function AreaBackdrop({ panel, layout }: { panel: Panel; layout: Layout }) {
+  return (
+    <div
+      className="area"
+      data-panel-id={panel.id}
+      data-testid={`panel-${panel.id}`}
+      style={{ left: layout.left, top: layout.top, width: layout.width, height: layout.height, zIndex: 0, ...areaBackground(panel) }}
+    >
+      {panel.title && <div className="area-label">{panel.title}</div>}
+    </div>
+  );
+}
+
+function AreaMenuItems({ panel, board, update, item }: { panel: Panel; board: BoardData; update: (f: Partial<Panel>) => void; item: (label: string, run: () => void) => ReactNode }) {
+  const areas = board.order.filter((id) => board.panels[id].type === 'area');
+  const zs = areas.map((id) => getLayout(board.panels[id]).zIndex);
+  const z = getLayout(panel).zIndex;
+  return (
+    <>
+      {item(panel.url ? 'Change image…' : 'Add an image…', async () => {
+        const file = await pickImage();
+        if (!file) return;
+        toast('Uploading…');
+        const url = await uploadImage(file);
+        if (url) update({ url });
+      })}
+      {panel.url && item(panel.fit === 'contain' ? 'Image: fill the area' : 'Image: show it whole', () => update({ fit: panel.fit === 'contain' ? 'cover' : 'contain' }))}
+      {panel.url && item('Remove image', () => update({ url: '' }))}
+      {areas.length > 1 && z < Math.max(...zs) && item('Bring forward (above other areas)', () => dispatch({ type: 'update_layout', panelId: panel.id, layout: { zIndex: Math.max(...zs) + 1 } }))}
+      {areas.length > 1 && z > Math.min(...zs) && item('Send back (behind other areas)', () => dispatch({ type: 'update_layout', panelId: panel.id, layout: { zIndex: Math.min(...zs) - 1 } }))}
+    </>
+  );
 }

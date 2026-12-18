@@ -502,6 +502,103 @@ async function api(page, method, url, body) {
   );
 }
 
+async function pngFile(page, w = 64, h = 48) {
+  const b64 = await page.evaluate(({ w, h }) => {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const g = c.getContext('2d');
+    g.fillStyle = '#c0392b';
+    g.fillRect(0, 0, w, h);
+    return c.toDataURL('image/png').split(',')[1];
+  }, { w, h });
+  return { name: 'test.png', mimeType: 'image/png', buffer: Buffer.from(b64, 'base64') };
+}
+
+await test('an image can be uploaded into an Image panel, and bad uploads are refused', async (newPage) => {
+  const page = await newPage();
+  await register(page);
+  const panel = await addPanel(page, 'Image');
+  const chooser = page.waitForEvent('filechooser');
+  await panel.getByRole('button', { name: /Upload an image/ }).click();
+  await (await chooser).setFiles(await pngFile(page));
+  const img = panel.locator('.image-frame img');
+  await img.waitFor();
+  const src = await img.getAttribute('src');
+  assert.match(src, /^\/upload\.php\?f=[a-f0-9]{32}\.webp$/);
+  assert.ok(await img.evaluate((el) => el.complete && el.naturalWidth === 64), 'uploaded image loads at full size');
+  await saved(page);
+  await page.reload();
+  await saved(page);
+  assert.equal(await page.locator('.image-frame img').getAttribute('src'), src);
+  // The server checks the content and who is asking.
+  const r = await page.evaluate(async () => {
+    const send = async (blob, name, auth) => {
+      const f = new FormData();
+      f.append('file', blob, name);
+      const res = await fetch('/upload.php', { method: 'POST', body: f, headers: auth ? { Authorization: `Bearer ${localStorage.getItem('authToken')}` } : {} });
+      return res.status;
+    };
+    const svg = new Blob(['<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'], { type: 'image/svg+xml' });
+    const fake = new Blob(['<?php echo 1;'], { type: 'image/png' });
+    const served = await fetch(new URL(document.querySelector('.image-frame img').src));
+    return {
+      svg: await send(svg, 'x.svg', true),
+      fake: await send(fake, 'x.png', true),
+      anon: await send(fake, 'x.png', false),
+      bad: (await fetch('/upload.php?f=../config.php')).status,
+      type: served.headers.get('content-type'),
+      nosniff: served.headers.get('x-content-type-options'),
+    };
+  });
+  assert.deepEqual(r, { svg: 415, fake: 415, anon: 401, bad: 404, type: 'image/webp', nosniff: 'nosniff' });
+});
+
+await test('Area panels sit behind other panels and are locked unless "Edit areas" is on', async (newPage) => {
+  const page = await newPage();
+  await register(page);
+  const list = await addPanel(page, 'List');
+  await addTodo(list, 'On top of the area');
+  await page.getByRole('button', { name: '+ Panel' }).click();
+  await page.locator('.tb-menu').getByRole('button', { name: 'Area', exact: true }).click();
+  // A new area opens for editing.
+  await page.getByText('Editing areas').waitFor();
+  const editing = page.locator('.panel-area');
+  await editing.waitFor();
+  await editing.getByLabel('Panel title').fill('Planning zone');
+  await editing.getByLabel('Panel title').press('Enter');
+  // Move the area so it sits under the list.
+  const lb = await list.boundingBox();
+  const grip = editing.locator('.grip');
+  const gb = await grip.boundingBox();
+  await page.mouse.move(gb.x + gb.width / 2, gb.y + gb.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(lb.x - 20, lb.y - 30, { steps: 8 });
+  await page.mouse.up();
+  await saved(page);
+  await page.getByTestId('lock-areas').click();
+  const area = page.locator('.area');
+  await area.waitFor();
+  await area.getByText('Planning zone').waitFor();
+  assert.equal(await page.locator('.area .grip, .area button').count(), 0, 'a locked area has no grip or buttons');
+  // The list is drawn above the area, and clicks on the area reach the board.
+  const ab = await area.boundingBox();
+  const lb2 = await list.boundingBox();
+  const onList = await page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest('.panel-list, .panel-checklist, .panel'), { x: lb2.x + lb2.width / 2, y: lb2.y + lb2.height / 2 });
+  assert.ok(onList, 'the list is on top of the area');
+  const free = { x: ab.x + ab.width - 15, y: ab.y + ab.height - 15 };
+  const hit = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.className, free);
+  assert.match(String(hit), /world|viewport/);
+  // The area is in the board after a reload, still locked, and the board
+  // menu can unlock it.
+  await page.reload();
+  await saved(page);
+  await page.locator('.area').getByText('Planning zone').waitFor();
+  await page.getByTestId('board-picker').click();
+  await page.getByTestId('edit-areas').click();
+  await page.locator('.panel-area .grip').waitFor();
+});
+
 await test('upgrading a board converts every panel, keeps the old app out, and can be undone', async (newPage) => {
   const page = await newPage();
   await register(page);

@@ -20,13 +20,20 @@ export function addPanelAt(type: string, board: BoardData, x: number, y: number)
     x += 30;
     y += 30;
   }
-  const width = type === 'shelf' ? 320 : type === 'note' ? 420 : 380;
-  const height = type === 'shelf' ? 420 : 320;
+  const width = type === 'shelf' ? 320 : type === 'note' ? 420 : type === 'area' ? 640 : 380;
+  const height = type === 'shelf' ? 420 : type === 'area' ? 420 : 320;
+  if (type === 'area') useView.getState().setEditAreas(true);
   dispatch({
     type: 'create_panel',
     panel: { ...p, layoutDesktop: { left: Math.max(0, Math.round(x)), top: Math.max(0, Math.round(y)), width, height, zIndex: maxZ(board) + 1 } },
   });
   return p.id;
+}
+
+function areasFirst(board: BoardData): string[] {
+  const areas = board.order.filter((id) => board.panels[id].type === 'area');
+  areas.sort((a, b) => getLayout(board.panels[a]).zIndex - getLayout(board.panels[b]).zIndex);
+  return [...areas, ...board.order.filter((id) => board.panels[id].type !== 'area')];
 }
 
 export function fitToWindow(board: BoardData, vw: number, vh: number) {
@@ -41,7 +48,7 @@ export function fitToWindow(board: BoardData, vw: number, vh: number) {
 
 export function Canvas({ board, edit }: Props) {
   const ref = useRef<HTMLDivElement>(null);
-  const { zoom, panX, panY, setView } = useView();
+  const { zoom, panX, panY, setView, editAreas, setEditAreas } = useView();
   const [size, setSize] = useState({ w: window.innerWidth, h: window.innerHeight });
   const [menu, setMenu] = useState<{ x: number; y: number; bx: number; by: number } | null>(null);
   const space = useRef(false);
@@ -133,6 +140,7 @@ export function Canvas({ board, edit }: Props) {
   const visible = { left: panX, top: panY, right: panX + size.w / zoom, bottom: panY + size.h / zoom };
   const hidden = { left: [] as string[], right: [] as string[], top: [] as string[], bottom: [] as string[] };
   for (const id of board.order) {
+    if (board.panels[id].type === 'area') continue; // backgrounds, not content
     const l = getLayout(board.panels[id]);
     if (l.left + l.width < visible.left) hidden.left.push(id);
     else if (l.left > visible.right) hidden.right.push(id);
@@ -180,10 +188,19 @@ export function Canvas({ board, edit }: Props) {
           fontSize: board.settings.fontSize ? `${board.settings.fontSize}px` : undefined,
         }}
       >
-        {board.order.map((id) => (
+        {/* Areas first, so they always sit behind every other panel. */}
+        {areasFirst(board).map((id) => (
           <PanelFrame key={id} panel={board.panels[id]} board={board} edit={edit} opacity={opacity} />
         ))}
       </div>
+      {edit && editAreas && (
+        <div className="areas-editing" role="status">
+          Editing areas
+          <button onClick={() => setEditAreas(false)} data-testid="lock-areas">
+            Done
+          </button>
+        </div>
+      )}
       {hidden.left.length > 0 && (
         <button className="edge edge-left" onClick={() => goTo(hidden.left)} title="Panels to the left">
           ← {hidden.left.length}
