@@ -78,7 +78,7 @@ export function MobileList({ board, edit }: { board: BoardData; edit: boolean })
         <Sheet title="New panel" onClose={() => setAdding(false)}>
           <div className="m-type-grid">
             {panelTypesFor(board)
-              .filter((t) => t.type !== 'shelf' && t.type !== 'area')
+              .filter((t) => t.type !== 'area')
               .map((t) => (
                 <button key={t.type} onClick={() => add(t.type)}>
                   <span className={`m-icon m-icon-${iconFor(t.type)}`}>
