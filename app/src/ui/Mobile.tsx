@@ -3,10 +3,11 @@ import type { BoardData, Panel } from '../types';
 import { getLayout } from '../board';
 import { bodyFor, PANEL_TYPES, PANEL_TYPES_V2, panelTypesFor, listStyleOf } from '../panels/bodies';
 import { docText } from '../format2';
-import { dispatch } from '../store';
 import { takeOffShelf } from './Shelf';
 import { toPlain } from '../html';
 import { addPanelAt } from './Canvas';
+import { isEncrypted } from '../crypto';
+import { EncryptedOverlay, usePanelView } from './Encrypted';
 
 // Phones and narrow windows: a list of panels (in reading order), each
 // opening full screen. Same data and editors as the canvas.
@@ -58,6 +59,7 @@ export function MobileList({ board, edit }: { board: BoardData; edit: boolean })
 
 function summary(p: Panel): string {
   const type = [...PANEL_TYPES, ...PANEL_TYPES_V2].find((t) => t.type === p.type)?.label || p.type;
+  if (isEncrypted(p)) return `${type} · 🔐 encrypted`;
   if (p.todos) {
     const open = p.todos.filter((t) => !t.checked).length;
     return listStyleOf(p) === 'checklist' ? `${type} · ${open} open` : `${type} · ${p.todos.length} items`;
@@ -68,8 +70,10 @@ function summary(p: Panel): string {
 }
 
 function MobilePanel({ panel, board, edit, onBack }: { panel: Panel; board: BoardData; edit: boolean; onBack: () => void }) {
-  const Body = bodyFor(panel);
-  const update = (fields: Partial<Panel>) => dispatch({ type: 'update_content', panelId: panel.id, baseRev: 0, fields });
+  const pv = usePanelView(panel);
+  const view = pv.view;
+  const update = pv.update;
+  const Body = view ? bodyFor(view) : undefined;
   return (
     <div className="mobile-panel" style={{ backgroundColor: panel.panelBg || undefined }}>
       <div className="mobile-panel-head">
@@ -86,7 +90,9 @@ function MobilePanel({ panel, board, edit, onBack }: { panel: Panel; board: Boar
         />
       </div>
       <div className="mobile-panel-body">
-        {panel.contentLocked ? (
+        {!view ? (
+          <EncryptedOverlay panel={panel} state={pv.state} />
+        ) : panel.contentLocked ? (
           <div className="locked">🔒 Content locked. Open it on the canvas view to unlock.</div>
         ) : panel.type === 'shelf' ? (
           <ul className="shelf-list">
@@ -102,7 +108,7 @@ function MobilePanel({ panel, board, edit, onBack }: { panel: Panel; board: Boar
             ))}
           </ul>
         ) : Body ? (
-          <Body panel={panel} edit={edit} update={update} />
+          <Body panel={view} edit={edit} update={update} />
         ) : null}
       </div>
     </div>

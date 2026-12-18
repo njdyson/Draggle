@@ -147,7 +147,7 @@ function upgradeShelfEntry(e: ShelfEntry): ShelfEntry {
 // already in format 2, and types that did not change, come back as they are.
 export function upgradePanel(p: Panel): Panel {
   if (p.type === 'shelf') return { ...p, items: (Array.isArray(p.items) ? p.items : []).map(upgradeShelfEntry) };
-  if (isV2(p)) return p;
+  if (isV2(p) || p.enc) return p; // encrypted content is already format 2
   if (p.type === 'checklist' || p.type === 'list' || p.type === 'process') return upgradeList(p);
   if (p.type === 'note') return upgradeNote(p);
   if (p.type === 'table') return upgradeTable(p);

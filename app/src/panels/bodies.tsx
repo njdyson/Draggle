@@ -7,7 +7,9 @@ import { boardFormat, FORMAT, isoDate, type ListStyle } from '../format2';
 import NoteDocBody from './NoteDoc';
 import TableGridBody from './TableGrid';
 import { newId } from '../board';
-import { dispatch } from '../store';
+import { dispatch, useApp } from '../store';
+import { isEncrypted } from '../crypto';
+import { toast } from '../ui/Notices';
 
 export type BodyProps = {
   panel: Panel;
@@ -119,6 +121,15 @@ export function ListBody({ panel, edit, update }: BodyProps) {
     if (!raw) return;
     e.preventDefault();
     const { panelId, itemId } = JSON.parse(raw) as { panelId: string; itemId: string };
+    // Items cannot move between an encrypted panel and another panel.
+    if (panelId !== panel.id) {
+      const panels = useApp.getState().board.local?.panels;
+      if (isEncrypted(panels?.[panelId]) || isEncrypted(panels?.[panel.id])) {
+        e.preventDefault();
+        toast('Items cannot be moved into or out of an encrypted panel.');
+        return;
+      }
+    }
     if (panelId === panel.id) {
       const from = todos.findIndex((t) => t.id === itemId);
       if (from < 0) return;

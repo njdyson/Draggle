@@ -1,3 +1,4 @@
+import { lockAll, useCrypt } from '../crypto';
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { dispatch, logout, openBoard, refreshBoards, useApp, engine } from '../store';
@@ -46,6 +47,7 @@ export function Toolbar({ board, mobile }: { board: BoardData; mobile: boolean }
   const boardId = useApp((s) => s.board.boardId);
   const access = useApp((s) => s.board.access);
   const zoom = useView((s) => s.zoom);
+  const cryptOpen = useCrypt((s) => !!s.passphrase);
   const [open, setOpen] = useState<'boards' | 'add' | 'user' | 'settings' | 'search' | 'archive' | 'share' | 'templates' | null>(null);
   const importBoard = useImportBoard();
 
@@ -227,6 +229,17 @@ export function Toolbar({ board, mobile }: { board: BoardData; mobile: boolean }
             >
               Upgrade all my boards…
             </button>
+            {cryptOpen && (
+              <button
+                onClick={() => {
+                  setOpen(null);
+                  lockAll();
+                  toast('Encrypted panels locked.');
+                }}
+              >
+                Lock encrypted panels
+              </button>
+            )}
             <button onClick={() => void logout()}>Sign out</button>
           </div>
         )}
