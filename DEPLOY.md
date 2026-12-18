@@ -9,7 +9,7 @@ GitHub is the source of truth. Do not upload files by FTP; changes made on the s
   - Run it by hand: Actions > Deploy > Run workflow. "Dry run" is on by default and only lists what would change. Untick it to deploy.
   - Pushes to `main` deploy automatically once the `AUTO_DEPLOY` repository variable is set to `true` (Settings > Secrets and variables > Actions > Variables).
   - Files listed in `.deployignore` are never uploaded. rsync does not delete files on the server.
-- **Backup workflow** (`.github/workflows/backup.yml`) dumps the MySQL database every night at 03:15 UTC through an SSH tunnel and stores it in `~/backups` on the web space (outside the web root), keeping 30 days. It can also be run by hand.
+- **Backup workflow** (`.github/workflows/backup.yml`) runs every night at 03:15 UTC (or by hand). It calls `backup.php` with a token from the server's `config.php`; `backup.php` writes a gzipped SQL dump to `~/backups` on the web space (outside the web root) and keeps 30 days. The host blocks SSH tunnels and has no `mysqldump`, which is why the dump runs in PHP.
 
 ## Server setup
 
