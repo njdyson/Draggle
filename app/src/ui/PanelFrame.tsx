@@ -417,6 +417,7 @@ function PanelMenu({
           {open && (panel.type === 'process' || panel.style === 'process') && item(panel.showNumbers === false ? 'Show numbers' : 'Hide numbers', () => update({ showNumbers: panel.showNumbers === false }))}
           {open && panel.type === 'image' && item(panel.hideUrl ? 'Show image address' : 'Hide image address', () => update({ hideUrl: !panel.hideUrl }))}
           {open && panel.type === 'image' && item(panel.hideCaption ? 'Show caption' : 'Hide caption', () => update({ hideCaption: !panel.hideCaption }))}
+          {open && panel.type === 'video' && item(panel.hideCaption ? 'Show notes' : 'Hide notes', () => update({ hideCaption: !panel.hideCaption }))}
           {panel.type !== 'shelf' && panel.type !== 'area' && item(panel.contentLocked ? 'Unlock content' : 'Lock content', () => update({ contentLocked: !panel.contentLocked }))}
           {panel.type !== 'shelf' && panel.type !== 'area' && !enc && boardFormat(board) >= 2 && item('Encrypt contents…', encrypt)}
           {enc && open && item('Remove encryption', () => removeEncryption(raw))}
@@ -519,6 +520,8 @@ export function panelText(raw: Panel): string {
   if (p.qa) p.qa.forEach((q) => lines.push(`Q: ${q.question || ''}\nA: ${q.answer || ''}`));
   if (p.links) p.links.forEach((l) => lines.push(`${l.title || ''} ${l.url || ''}`.trim()));
   if (p.type === 'image') lines.push(p.url || '');
+  if (Array.isArray(p.videos)) p.videos.forEach((v) => lines.push(`${v.title || ''} ${v.url || ''}`.trim()));
+  if (p.type === 'video' && p.caption) lines.push(toPlain(p.caption));
   return lines.filter(Boolean).join('\n');
 }
 

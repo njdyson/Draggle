@@ -17,6 +17,7 @@ export type Subtask = { id: string; text?: string; checked?: boolean; date?: str
 export type Step = { id: string; text?: string; description?: string; time?: string };
 export type QA = { id: string; question?: string; answer?: string };
 export type LinkItem = { id: string; title?: string; url?: string; newTab?: boolean };
+export type VideoItem = { id: string; url: string; title?: string };
 export type ShelfEntry = {
   kind?: 'panel' | 'note' | 'process';
   title?: string;
@@ -48,6 +49,7 @@ export type Panel = {
   showNumbers?: boolean;
   qa?: QA[];
   links?: LinkItem[];
+  videos?: VideoItem[]; // Video panels: YouTube links
   url?: string;
   caption?: string;
   hideUrl?: boolean;
