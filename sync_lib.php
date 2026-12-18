@@ -33,6 +33,18 @@ function ensureSyncSchema(PDO $db)
         created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
         INDEX idx_sync_ops_created (created_at)
     ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+    // A copy of the whole board taken just before a format upgrade, so the
+    // upgrade can be undone.
+    $db->exec("CREATE TABLE IF NOT EXISTS board_snapshots (
+        id CHAR(36) NOT NULL PRIMARY KEY,
+        board_id CHAR(36) NOT NULL,
+        user_id CHAR(36) NULL,
+        reason VARCHAR(32) NOT NULL,
+        rev BIGINT NOT NULL,
+        data LONGTEXT NOT NULL,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_snapshots_board (board_id, created_at)
+    ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
     $db->exec("CREATE TABLE IF NOT EXISTS panel_tombstones (
         board_id CHAR(36) NOT NULL,
         panel_id VARCHAR(128) NOT NULL,
@@ -198,7 +210,7 @@ function syncPanelSearchText(array $panel)
 {
     $parts = [];
     array_walk_recursive($panel, function ($v, $k) use (&$parts) {
-        if (!is_string($v) || $v === '' || (is_string($k) && ($k === '' || $k[0] === '_' || in_array($k, ['id', 'type', 'url', 'panelBg', 'listStyle', 'lastShelfId', 'html'], true)))) {
+        if (!is_string($v) || $v === '' || (is_string($k) && ($k === '' || $k[0] === '_' || in_array($k, ['id', 'type', 'url', 'panelBg', 'listStyle', 'style', 'lastShelfId', 'html', 'marks', 'attrs', 'href', 'target', 'rel', 'class'], true)))) {
             return;
         }
         $text = trim(preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags($v), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
@@ -216,3 +228,10 @@ function syncUuid()
     $d[8] = chr(ord($d[8]) & 0x3f | 0x80);
     return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($d), 4));
 }
+
+// The board formats the server knows. Format 2 stores one List panel type
+// (style: checklist, bullets, numbers or process), notes as editor documents
+// (doc) and tables as columns and rows.
+const SYNC_BOARD_FORMAT = 2;
+const SYNC_LAYOUT_FIELDS = ['layoutDesktop', 'layoutMobile', 'location', 'size', 'zIndex'];
+

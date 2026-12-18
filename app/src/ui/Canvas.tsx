@@ -4,12 +4,12 @@ import { boardExtent, getLayout, maxZ, BOARD_MAX } from '../board';
 import { PanelFrame } from './PanelFrame';
 import { useView, MAX_ZOOM, MIN_ZOOM } from '../view';
 import { dispatch } from '../store';
-import { blankPanel, PANEL_TYPES } from '../panels/bodies';
+import { blankFor, panelTypesFor } from '../panels/bodies';
 
 type Props = { board: BoardData; edit: boolean };
 
 export function addPanelAt(type: string, board: BoardData, x: number, y: number) {
-  const p = blankPanel(type);
+  const p = blankFor(type, board);
   // Cascade so a new panel never lands exactly on top of another.
   for (let i = 0; i < 50; i++) {
     const taken = board.order.some((id) => {
@@ -207,7 +207,7 @@ export function Canvas({ board, edit }: Props) {
       {menu && (
         <div className="menu canvas-menu" style={{ left: menu.x, top: menu.y }} onPointerDown={(e) => e.stopPropagation()}>
           <div className="menu-label">New panel</div>
-          {PANEL_TYPES.map((t) => (
+          {panelTypesFor(board).map((t) => (
             <button
               key={t.type}
               onClick={() => {

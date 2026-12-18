@@ -19,7 +19,7 @@ $pdo = new PDO('mysql:host=' . (getenv('DB_HOST') ?: '127.0.0.1') . ";dbname=$db
     getenv('DB_USER'), getenv('DB_PASS'), [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
 
 // Fresh schema: drop tables and the schema markers, then let the endpoints recreate them.
-foreach (['sync_ops', 'panel_tombstones', 'board_shares', 'board_locks', 'boards_app', 'sessions', 'users', 'panel_templates', 'panel_archives', 'login_attempts'] as $t) {
+foreach (['sync_ops', 'panel_tombstones', 'board_snapshots', 'board_shares', 'board_locks', 'boards_app', 'sessions', 'users', 'panel_templates', 'panel_archives', 'login_attempts'] as $t) {
     $pdo->exec("DROP TABLE IF EXISTS $t");
 }
 foreach (glob(dirname(__DIR__, 2) . '/draggle-state/schema-*') as $f) {
@@ -306,6 +306,54 @@ for ($i = 0; $i < 8; $i++) {
     $found += findPanel($r['body']['items'], "par$i") ? 1 : 0;
 }
 check($found === 8, 'no parallel save was lost');
+
+echo "Format upgrade and undo\n";
+$upId = uuid();
+http('POST', "$base/board.php", $alice['token'], ['boardId' => $upId, 'boardTitle' => 'Upgrade', 'settings' => [], 'items' => [
+    panel('u1', 'checklist', ['todos' => [['id' => 't1', 'text' => 'One', 'checked' => true]]]),
+    panel('u2', 'note', ['content' => '<p>Hello <b>world</b></p>']),
+]]);
+$r = http('GET', "$base/sync.php?board=$upId", $alice['token']);
+$rev0 = $r['body']['rev'];
+$up = [
+    ['id' => 'u1', 'type' => 'list', 'title' => 'Panel u1', 'style' => 'checklist', 'todos' => [['id' => 't1', 'text' => 'One', 'checked' => true]], 'layoutDesktop' => ['left' => 9999, 'top' => 9999, 'width' => 1, 'height' => 1, 'zIndex' => 1]],
+    ['id' => 'u2', 'type' => 'note', 'title' => 'Panel u2', 'doc' => ['type' => 'doc', 'content' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'Hello world']]]]]],
+];
+check(http('POST', "$base/sync.php?board=$upId&action=upgrade", $alice['token'], ['baseRev' => $rev0 - 1, 'items' => $up])['status'] === 409, 'an upgrade based on an old revision is refused');
+check(http('POST', "$base/sync.php?board=$upId&action=upgrade", $alice['token'], ['baseRev' => $rev0, 'items' => [$up[0]]])['status'] === 400, 'an upgrade that drops a panel is refused');
+check(http('POST', "$base/sync.php?board=$upId&action=upgrade", $alice['token'], ['baseRev' => $rev0, 'items' => [$up[0], $up[0]]])['status'] === 400, 'an upgrade that repeats a panel is refused');
+$extra = $up;
+$extra[] = panel('u3');
+check(http('POST', "$base/sync.php?board=$upId&action=upgrade", $alice['token'], ['baseRev' => $rev0, 'items' => $extra])['status'] === 400, 'an upgrade that adds a panel is refused');
+check(http('POST', "$base/sync.php?board=$upId&action=upgrade", $carol['token'], ['baseRev' => $rev0, 'items' => $up])['status'] === 403, 'someone who cannot edit cannot upgrade');
+$r = http('POST', "$base/sync.php?board=$upId&action=upgrade", $alice['token'], ['baseRev' => $rev0, 'items' => $up]);
+check($r['status'] === 200 && $r['body']['rev'] === $rev0 + 1 && !empty($r['body']['snapshotId']), 'the upgrade applies and keeps a snapshot');
+$g = http('GET', "$base/sync.php?board=$upId", $alice['token']);
+$u1 = findPanel($g['body']['items'], 'u1');
+check($u1['type'] === 'list' && $u1['style'] === 'checklist' && ($u1['layoutDesktop']['left'] ?? null) === 100, 'panels take the new shape but keep their positions');
+check(($g['body']['settings']['format'] ?? null) === 2, 'the board is marked as format 2');
+check(http('GET', "$base/sync.php?board=$upId&since=$rev0", $alice['token'])['body']['full'] === true, 'other devices reload the whole board');
+check(http('POST', "$base/sync.php?board=$upId&action=upgrade", $alice['token'], ['baseRev' => $rev0 + 1, 'items' => $up])['status'] === 409, 'a board is only upgraded once');
+$r = http('PUT', "$base/board.php?id=$upId", $alice['token'], ['boardTitle' => 'Upgrade', 'settings' => [], 'items' => []]);
+check($r['status'] === 409 && !empty($r['body']['upgraded']), 'the old app cannot overwrite an upgraded board');
+check(count(http('GET', "$base/sync.php?board=$upId", $alice['token'])['body']['items']) === 2, 'the upgraded panels are still there');
+$l = http('GET', "$base/board.php?list=1&include=content", $alice['token']);
+$content = '';
+foreach ($l['body']['boards'] as $b) {
+    if ($b['id'] === $upId) $content = $b['content'];
+}
+check(strpos($content, 'Hello world') !== false, 'search reads the new note format');
+$snaps = http('GET', "$base/sync.php?board=$upId&action=snapshots", $alice['token'])['body']['snapshots'];
+check(count($snaps) === 1 && $snaps[0]['reason'] === 'upgrade', 'the snapshot is listed');
+check(http('GET', "$base/sync.php?board=$upId&action=snapshots", $carol['token'])['status'] === 404, 'other people cannot list snapshots');
+$r = http('POST', "$base/sync.php?board=$upId&action=restore", $alice['token'], ['snapshotId' => $snaps[0]['id']]);
+check($r['status'] === 200 && !empty($r['body']['snapshotId']), 'the upgrade can be undone');
+$g = http('GET', "$base/sync.php?board=$upId", $alice['token']);
+check(findPanel($g['body']['items'], 'u1')['type'] === 'checklist' && empty($g['body']['settings']['format']), 'undo puts the old panels back');
+check(findPanel($g['body']['items'], 'u2')['content'] === '<p>Hello <b>world</b></p>', 'undo keeps old content exactly');
+$snaps = http('GET', "$base/sync.php?board=$upId&action=snapshots", $alice['token'])['body']['snapshots'];
+check(count($snaps) === 1 && $snaps[0]['reason'] === 'before-restore', 'the undo can itself be undone');
+check(http('POST', "$base/sync.php?board=$boardId&action=restore", $alice['token'], ['snapshotId' => $snaps[0]['id']])['status'] === 404, "a snapshot cannot be put on a different board");
 
 echo "\n$count checks, $failures failed\n";
 exit($failures ? 1 : 0);

@@ -13,13 +13,20 @@
 // A content change based on an old revision that would overwrite a newer
 // edit of the same field still applies, and the overwritten version is kept
 // as a "(conflicting copy)" panel beside it.
+//
+// POST sync.php?board=ID&action=upgrade {baseRev, items}
+//                                     -> replace every panel with its format 2
+//                                        shape in one step, after keeping a
+//                                        snapshot of the board
+// GET  sync.php?board=ID&action=snapshots      -> snapshots of this board
+// POST sync.php?board=ID&action=restore {snapshotId} -> put a snapshot back
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/sync_lib.php';
 
 $db = getDb();
-if (!draggleSchemaChecked('sync-v1')) {
+if (!draggleSchemaChecked('sync-v2')) {
     ensureSyncSchema($db);
-    draggleMarkSchemaChecked('sync-v1');
+    draggleMarkSchemaChecked('sync-v2');
 }
 
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
@@ -28,8 +35,15 @@ if (!syncValidBoardId($boardId)) {
     syncRespond(400, ['error' => 'Invalid board id']);
 }
 
-if ($method === 'GET') {
+$action = $_GET['action'] ?? '';
+if ($method === 'GET' && $action === 'snapshots') {
+    syncHandleSnapshots($db, $boardId);
+} elseif ($method === 'GET') {
     syncHandleGet($db, $boardId);
+} elseif ($method === 'POST' && $action === 'upgrade') {
+    syncHandleUpgrade($db, $boardId);
+} elseif ($method === 'POST' && $action === 'restore') {
+    syncHandleRestore($db, $boardId);
 } elseif ($method === 'POST') {
     syncHandlePost($db, $boardId);
 }
@@ -274,6 +288,185 @@ function syncHandlePost(PDO $db, $boardId)
     ]);
 }
 
+// Loads the board for a whole-board change (upgrade or restore) with the row
+// locked, and checks the caller may edit it.
+function syncLockForEdit(PDO $db, $boardId)
+{
+    $user = syncUser($db);
+    if (!$user) {
+        syncRespond(401, ['error' => 'Authentication required']);
+    }
+    $db->beginTransaction();
+    $row = syncLoadRow($db, $boardId, true);
+    if (!$row) {
+        $db->rollBack();
+        syncRespond(404, ['error' => 'Board not found']);
+    }
+    $access = syncAccess($db, $row, $user);
+    if (!$access['edit']) {
+        $db->rollBack();
+        syncRespond(403, ['error' => 'You can view this board but not edit it']);
+    }
+    return [$user, $row, $access];
+}
+
+function syncSaveSnapshot(PDO $db, array $row, array $user, $reason)
+{
+    $id = syncUuid();
+    $db->prepare("INSERT INTO board_snapshots (id, board_id, user_id, reason, rev, data) VALUES (:id, :b, :u, :r, :rev, :d)")
+        ->execute([':id' => $id, ':b' => $row['id'], ':u' => $user['id'], ':r' => $reason, ':rev' => (int) $row['rev'], ':d' => $row['data'] ?? '']);
+    // Keep the newest 5 per board.
+    $stmt = $db->prepare("SELECT id FROM board_snapshots WHERE board_id = :b ORDER BY created_at DESC, rev DESC LIMIT 100 OFFSET 5");
+    $stmt->execute([':b' => $row['id']]);
+    $old = array_column($stmt->fetchAll(), 'id');
+    if ($old) {
+        $del = $db->prepare("DELETE FROM board_snapshots WHERE id = :id");
+        foreach ($old as $oid) {
+            $del->execute([':id' => $oid]);
+        }
+    }
+    return $id;
+}
+
+// Replaces the whole board and makes every open copy reload it.
+function syncWriteWhole(PDO $db, $boardId, array $data, $newRev)
+{
+    $json = json_encode($data);
+    if ($json === false) {
+        throw new RuntimeException('Could not encode board');
+    }
+    if (strlen($json) > SYNC_MAX_BOARD_BYTES) {
+        $db->rollBack();
+        syncRespond(413, ['error' => 'Board is too large']);
+    }
+    $db->prepare("UPDATE boards_app SET data = :data, rev = :rev, reset_rev = :rev2, updated_at = NOW() WHERE id = :id")
+        ->execute([':data' => $json, ':rev' => $newRev, ':rev2' => $newRev, ':id' => $boardId]);
+}
+
+// The client converts each panel (it has the HTML parser and the note
+// editor's schema) and sends the result; the server checks that exactly the
+// same panels come back, keeps their positions, and stores the lot in one
+// step after taking a snapshot.
+function syncHandleUpgrade(PDO $db, $boardId)
+{
+    $body = json_decode(file_get_contents('php://input'), true);
+    if (!is_array($body) || !isset($body['items']) || !is_array($body['items']) || !isset($body['baseRev'])) {
+        syncRespond(400, ['error' => 'Expected {baseRev, items}']);
+    }
+    try {
+        [$user, $row, $access] = syncLockForEdit($db, $boardId);
+        $rev = (int) $row['rev'];
+        if ((int) $body['baseRev'] !== $rev) {
+            $db->rollBack();
+            syncRespond(409, ['error' => 'The board changed; reload and try again', 'rev' => $rev]);
+        }
+        $data = syncDecode($row);
+        if ((int) ($data['settings']['format'] ?? 1) >= SYNC_BOARD_FORMAT) {
+            $db->rollBack();
+            syncRespond(409, ['error' => 'This board is already upgraded', 'rev' => $rev]);
+        }
+        $current = [];
+        foreach ($data['items'] as $item) {
+            $current[(string) ($item['id'] ?? '')] = $item;
+        }
+        $incoming = array_values($body['items']);
+        $seen = [];
+        $newRev = $rev + 1;
+        $next = [];
+        foreach ($incoming as $item) {
+            $id = is_array($item) ? ($item['id'] ?? null) : null;
+            if (!syncValidId($id) || !isset($current[$id]) || isset($seen[$id]) || !is_string($item['type'] ?? null)) {
+                $db->rollBack();
+                syncRespond(400, ['error' => 'The upgraded board must have exactly the same panels']);
+            }
+            $seen[$id] = true;
+            $item = syncCleanPanel($item);
+            foreach (SYNC_LAYOUT_FIELDS as $k) {
+                unset($item[$k]);
+                if (array_key_exists($k, $current[$id])) {
+                    $item[$k] = $current[$id][$k];
+                }
+            }
+            if (strlen(json_encode($item)) > SYNC_MAX_PANEL_BYTES) {
+                $db->rollBack();
+                syncRespond(413, ['error' => 'A panel is too large']);
+            }
+            syncStamp($item, $newRev, 'all', array_keys(syncContentFields($item)));
+            $next[] = $item;
+        }
+        if (count($seen) !== count($current)) {
+            $db->rollBack();
+            syncRespond(400, ['error' => 'The upgraded board must have exactly the same panels']);
+        }
+        $snapshotId = syncSaveSnapshot($db, $row, $user, 'upgrade');
+        $data['items'] = $next;
+        $data['settings']['format'] = SYNC_BOARD_FORMAT;
+        syncWriteWhole($db, $boardId, $data, $newRev);
+        $db->commit();
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) {
+            $db->rollBack();
+        }
+        syncRespond(500, ['error' => 'Upgrade failed', 'detail' => $e->getMessage()]);
+    }
+    syncRespond(200, ['rev' => $newRev, 'snapshotId' => $snapshotId]);
+}
+
+function syncHandleSnapshots(PDO $db, $boardId)
+{
+    $user = syncUser($db);
+    if (!$user) {
+        syncRespond(401, ['error' => 'Authentication required']);
+    }
+    $row = syncLoadRow($db, $boardId);
+    if (!$row || !syncAccess($db, $row, $user)['edit']) {
+        syncRespond(404, ['error' => 'Board not found']);
+    }
+    $stmt = $db->prepare("SELECT id, reason, rev, created_at FROM board_snapshots WHERE board_id = :b ORDER BY created_at DESC, rev DESC");
+    $stmt->execute([':b' => $boardId]);
+    syncRespond(200, ['snapshots' => array_map(function ($r) {
+        return ['id' => $r['id'], 'reason' => $r['reason'], 'rev' => (int) $r['rev'], 'createdAt' => $r['created_at']];
+    }, $stmt->fetchAll())]);
+}
+
+// Puts a snapshot back. The board as it is now becomes a snapshot itself,
+// so a restore can be undone too.
+function syncHandleRestore(PDO $db, $boardId)
+{
+    $body = json_decode(file_get_contents('php://input'), true);
+    $snapshotId = is_array($body) ? ($body['snapshotId'] ?? null) : null;
+    if (!syncValidBoardId($snapshotId)) {
+        syncRespond(400, ['error' => 'Expected {snapshotId}']);
+    }
+    try {
+        [$user, $row] = syncLockForEdit($db, $boardId);
+        $stmt = $db->prepare("SELECT data FROM board_snapshots WHERE id = :id AND board_id = :b LIMIT 1");
+        $stmt->execute([':id' => $snapshotId, ':b' => $boardId]);
+        $json = $stmt->fetchColumn();
+        $snap = is_string($json) ? json_decode($json, true) : null;
+        if (!is_array($snap)) {
+            $db->rollBack();
+            syncRespond(404, ['error' => 'Snapshot not found']);
+        }
+        $newRev = (int) $row['rev'] + 1;
+        $undoId = syncSaveSnapshot($db, $row, $user, 'before-restore');
+        $snap['items'] = array_values(array_filter(is_array($snap['items'] ?? null) ? $snap['items'] : [], 'is_array'));
+        foreach ($snap['items'] as &$item) {
+            syncStamp($item, $newRev, 'all', array_keys(syncContentFields($item)));
+        }
+        unset($item);
+        syncWriteWhole($db, $boardId, $snap, $newRev);
+        $db->prepare("DELETE FROM board_snapshots WHERE id = :id")->execute([':id' => $snapshotId]);
+        $db->commit();
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) {
+            $db->rollBack();
+        }
+        syncRespond(500, ['error' => 'Restore failed', 'detail' => $e->getMessage()]);
+    }
+    syncRespond(200, ['rev' => $newRev, 'snapshotId' => $undoId]);
+}
+
 function syncReject($reason)
 {
     return ['status' => 'rejected', 'reason' => $reason];
@@ -380,7 +573,15 @@ function syncApplyOp(array &$data, array $op, array &$ctx)
                 $result = ['status' => 'conflict', 'copyId' => $copy['id']];
             }
             foreach ($fields as $k => $v) {
-                $panel[$k] = $v;
+                // null removes a field (a panel changing shape, e.g. steps -> todos).
+                if ($v === null) {
+                    unset($panel[$k]);
+                } else {
+                    $panel[$k] = $v;
+                }
+            }
+            if (($panel['type'] ?? '') === '' || !is_string($panel['type'])) {
+                return syncReject('invalid');
             }
             if (syncPanelSize($panel) > SYNC_MAX_PANEL_BYTES) {
                 return syncReject('too_large');

@@ -3,11 +3,17 @@ import { api } from '../api';
 import { dispatch, logout, openBoard, refreshBoards, useApp, engine } from '../store';
 import { useView } from '../view';
 import { fitToWindow, addPanelAt } from './Canvas';
-import { PANEL_TYPES } from '../panels/bodies';
+import { panelTypesFor } from '../panels/bodies';
 import type { BoardData, BoardSettings } from '../types';
 import type { SyncStatus } from '../sync/engine';
 import { ArchiveDialog, SearchDialog, ShareDialog, TemplatesDialog, exportBoard, useImportBoard } from './Dialogs';
 import { toast } from './Notices';
+import { boardFormat, FORMAT } from '../format2';
+import { undoUpgrade, upgradeAllBoards, upgradeCurrentBoard } from '../upgrade';
+
+const UPGRADE_WARNING =
+  'This merges Checklist, List and Process panels into one List panel, and moves notes and tables to the new editor. ' +
+  'A copy of the board is kept so you can undo it.\n\nAfter upgrading, the board can only be edited here at /next/, not in the old app.';
 
 const STATUS: Record<SyncStatus, string> = {
   loading: 'Loading…',
@@ -111,6 +117,32 @@ export function Toolbar({ board, mobile }: { board: BoardData; mobile: boolean }
               Archive
             </button>
             <hr />
+            {access.edit && boardFormat(board) < FORMAT && (
+              <button
+                data-testid="upgrade-board"
+                onClick={async () => {
+                  setOpen(null);
+                  if (!window.confirm(UPGRADE_WARNING)) return;
+                  const r = await upgradeCurrentBoard().catch((e) => ({ ok: false, message: e instanceof Error ? e.message : 'Upgrade failed' }));
+                  toast(r.message);
+                }}
+              >
+                Upgrade this board…
+              </button>
+            )}
+            {access.edit && boardFormat(board) >= FORMAT && (
+              <button
+                data-testid="undo-upgrade"
+                onClick={async () => {
+                  setOpen(null);
+                  if (!window.confirm('Put this board back as it was just before the upgrade? Changes made since then will be lost.')) return;
+                  const r = await undoUpgrade().catch((e) => ({ ok: false, message: e instanceof Error ? e.message : 'Undo failed' }));
+                  toast(r.message);
+                }}
+              >
+                Undo upgrade
+              </button>
+            )}
             <button onClick={() => (setOpen(null), exportBoard(board))}>Export board</button>
             <button onClick={() => (setOpen(null), importBoard())}>Import board…</button>
             {access.owner && (
@@ -142,7 +174,7 @@ export function Toolbar({ board, mobile }: { board: BoardData; mobile: boolean }
             </button>
             {open === 'add' && (
               <div className="menu tb-menu" onMouseLeave={() => setOpen(null)}>
-                {PANEL_TYPES.map((t) => (
+                {panelTypesFor(board).map((t) => (
                   <button
                     key={t.type}
                     onClick={() => {
@@ -186,6 +218,16 @@ export function Toolbar({ board, mobile }: { board: BoardData; mobile: boolean }
           <div className="menu tb-menu right" onMouseLeave={() => setOpen(null)}>
             <div className="menu-label">{me?.email}</div>
             <a href="../">Open the current app</a>
+            <button
+              onClick={async () => {
+                setOpen(null);
+                if (!window.confirm(`Upgrade all your boards?\n\n${UPGRADE_WARNING}`)) return;
+                const r = await upgradeAllBoards().catch((e) => ({ ok: false, message: e instanceof Error ? e.message : 'Upgrade failed' }));
+                toast(r.message);
+              }}
+            >
+              Upgrade all my boards…
+            </button>
             <button onClick={() => void logout()}>Sign out</button>
           </div>
         )}

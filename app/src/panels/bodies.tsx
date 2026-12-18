@@ -1,8 +1,11 @@
 import type { JSX } from 'react';
 import { useRef, useState, type DragEvent } from 'react';
-import type { LinkItem, Panel, QA, Step, Subtask, Todo } from '../types';
+import type { BoardData, LinkItem, Panel, QA, Step, Subtask, Todo } from '../types';
 import { Editable } from '../ui/Editable';
-import { clean, safeUrl } from '../html';
+import { clean, escapeText, safeUrl } from '../html';
+import { boardFormat, FORMAT, isoDate, type ListStyle } from '../format2';
+import NoteDocBody from './NoteDoc';
+import TableGridBody from './TableGrid';
 import { newId } from '../board';
 import { dispatch } from '../store';
 
@@ -16,31 +19,97 @@ const TODO_MIME = 'application/x-draggle-todo';
 
 function isOverdue(date: string | undefined) {
   if (!date) return false;
-  const d = new Date(date);
+  const d = new Date(`${isoDate(date)}T00:00:00`);
   if (isNaN(d.getTime())) return false;
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   return d < today;
 }
 
-// Checklist and List share one body (they merge into one List panel later).
+// Checklist, List and (in format 2) every List style share one body.
+export function listStyleOf(p: Panel): ListStyle {
+  if (typeof p.style === 'string') return p.style as ListStyle;
+  if (p.type === 'checklist') return 'checklist';
+  return p.listStyle === 'unordered' ? 'bullets' : 'numbers';
+}
+
+// Old boards store dates as DD-MM-YYYY; format 2 stores YYYY-MM-DD.
+function storeDate(iso: string, v2: boolean) {
+  if (!iso || v2) return iso;
+  const [y, m, d] = iso.split('-');
+  return `${d}-${m}-${y}`;
+}
+
+function showDate(value: string | undefined) {
+  const iso = isoDate(value);
+  const d = new Date(`${iso}T00:00:00`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso) || isNaN(d.getTime())) return value || '';
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }) });
+}
+
+function DueDate({ value, done, edit, onChange, startOpen, onClose }: { value: string | undefined; done?: boolean; edit: boolean; onChange: (iso: string) => void; startOpen?: boolean; onClose?: () => void }) {
+  const [open, setOpenState] = useState(!!startOpen);
+  const setOpen = (v: boolean) => {
+    setOpenState(v);
+    if (!v) onClose?.();
+  };
+  if (open && edit) {
+    return (
+      <input
+        type="date"
+        className="date-input"
+        autoFocus
+        defaultValue={isoDate(value)}
+        onChange={(e) => e.target.value && onChange(e.target.value)}
+        onBlur={() => setOpen(false)}
+        onKeyDown={(e) => (e.key === 'Enter' || e.key === 'Escape') && setOpen(false)}
+      />
+    );
+  }
+  if (!value) return null;
+  return (
+    <span className={`due ${isOverdue(value) && !done ? 'overdue' : ''}`} title={edit ? 'Change date' : undefined} onClick={() => edit && setOpen(true)}>
+      {showDate(value)}
+      {edit && (
+        <button
+          className="due-clear"
+          title="Remove date"
+          onClick={(e) => {
+            e.stopPropagation();
+            onChange('');
+          }}
+        >
+          ×
+        </button>
+      )}
+    </span>
+  );
+}
+
 export function ListBody({ panel, edit, update }: BodyProps) {
-  const checks = panel.type === 'checklist';
+  const v2 = typeof panel.style === 'string';
+  const style = listStyleOf(panel);
+  const checks = style === 'checklist';
+  const process = style === 'process';
+  const ordered = style === 'numbers';
+  const numbered = process && panel.showNumbers !== false;
   const todos: Todo[] = Array.isArray(panel.todos) ? panel.todos : [];
   const [draft, setDraft] = useState('');
   const [dropAt, setDropAt] = useState<number | null>(null);
-  const ordered = panel.type === 'list' && panel.listStyle !== 'unordered';
+  const [dateFor, setDateFor] = useState<string | null>(null);
 
   const setTodos = (next: Todo[]) => update({ todos: next });
   const patch = (id: string, fields: Partial<Todo>) => setTodos(todos.map((t) => (t.id === id ? { ...t, ...fields } : t)));
   const subs = (t: Todo): Subtask[] => (Array.isArray(t.subtasks) ? t.subtasks : []);
   const patchSub = (t: Todo, sid: string, fields: Partial<Subtask>) =>
     patch(t.id, { subtasks: subs(t).map((s) => (s.id === sid ? { ...s, ...fields } : s)) });
+  const subDate = (s: Subtask) => (v2 ? s.date : s.dueDate);
 
   const add = () => {
     const text = draft.trim();
     if (!text) return;
-    setTodos([...todos, { id: newId('todo'), text: clean(text), checked: false, date: '', description: '', subtasks: [] }]);
+    setTodos([...todos, { id: newId(process ? 'step' : 'todo'), text: escapeText(text), checked: false, date: '', description: '', ...(v2 ? { time: '' } : {}), subtasks: [] }]);
     setDraft('');
   };
 
@@ -62,16 +131,17 @@ export function ListBody({ panel, edit, update }: BodyProps) {
     }
   };
 
-  const ListTag = ordered ? 'ol' : 'ul';
+  const ListTag = ordered || process ? 'ol' : 'ul';
   return (
     <div className="list-body">
-      <ListTag className={`todo-list ${ordered ? 'ordered' : ''} ${checks ? 'checks' : ''}`}>
+      <ListTag className={`todo-list ${ordered ? 'ordered' : ''} ${checks ? 'checks' : ''} ${process ? 'process' : ''}`}>
         {todos.map((t, i) => (
           <li
             key={t.id}
-            className={`todo ${t.checked ? 'done' : ''} ${dropAt === i ? 'drop-before' : ''}`}
+            className={`todo ${t.checked && checks ? 'done' : ''} ${dropAt === i ? 'drop-before' : ''}`}
             draggable={edit}
             onDragStart={(e) => {
+              if ((e.target as HTMLElement).closest('.editable, input')) return;
               e.dataTransfer.setData(TODO_MIME, JSON.stringify({ panelId: panel.id, itemId: t.id }));
               e.stopPropagation();
             }}
@@ -85,40 +155,47 @@ export function ListBody({ panel, edit, update }: BodyProps) {
             onDrop={(e) => onDrop(e, i)}
           >
             <div className="todo-row">
-              {checks && (
-                <input type="checkbox" checked={!!t.checked} disabled={!edit} onChange={(e) => patch(t.id, { checked: e.target.checked })} />
-              )}
-              <Editable as="span" value={t.text} disabled={!edit} singleLine className="todo-text" onCommit={(v) => patch(t.id, { text: v })} />
-              {t.date && <span className={`due ${isOverdue(t.date) && !t.checked ? 'overdue' : ''}`}>{t.date}</span>}
+              {checks && <input type="checkbox" checked={!!t.checked} disabled={!edit} onChange={(e) => patch(t.id, { checked: e.target.checked })} />}
+              {numbered && <span className="step-no">{i + 1}</span>}
+              <Editable as="span" value={t.text} disabled={!edit} singleLine placeholder={process ? 'Step' : undefined} className="todo-text" onCommit={(v) => patch(t.id, { text: v })} />
+              {process && <Editable as="span" plain singleLine value={t.time} disabled={!edit} placeholder="Time" className="step-time" onCommit={(v) => patch(t.id, { time: v })} />}
+              <DueDate
+                key={dateFor === t.id ? 'open' : 'shut'}
+                value={t.date}
+                done={t.checked}
+                edit={edit}
+                startOpen={dateFor === t.id}
+                onClose={() => setDateFor(null)}
+                onChange={(iso) => patch(t.id, { date: storeDate(iso, v2) })}
+              />
               {edit && (
                 <span className="row-actions">
-                  <button title="Add subitem" onClick={() => patch(t.id, { subtasks: [...subs(t), { id: newId('subtask'), text: '', checked: false, dueDate: '' }] })}>
-                    +
-                  </button>
-                  <button
-                    title="Due date"
-                    onClick={() => {
-                      const d = window.prompt('Due date (YYYY-MM-DD), blank to clear', t.date || '');
-                      if (d !== null) patch(t.id, { date: d.trim() });
-                    }}
-                  >
-                    📅
-                  </button>
+                  {!process && (
+                    <button title="Add subitem" onClick={() => patch(t.id, { subtasks: [...subs(t), { id: newId('subtask'), text: '', checked: false, ...(v2 ? { date: '' } : { dueDate: '' }) }] })}>
+                      +
+                    </button>
+                  )}
+                  {!t.date && (
+                    <button title="Add a date" onClick={() => setDateFor(t.id)}>
+                      📅
+                    </button>
+                  )}
                   <button title="Delete" onClick={() => setTodos(todos.filter((x) => x.id !== t.id))}>
                     ×
                   </button>
                 </span>
               )}
             </div>
+            {(process || t.description) && (
+              <Editable plain value={t.description} disabled={!edit} placeholder="Description" className="step-desc" onCommit={(v) => patch(t.id, { description: v })} />
+            )}
             {subs(t).length > 0 && (
               <ul className="subtasks">
                 {subs(t).map((s) => (
-                  <li key={s.id} className={s.checked ? 'done' : ''}>
-                    {checks && (
-                      <input type="checkbox" checked={!!s.checked} disabled={!edit} onChange={(e) => patchSub(t, s.id, { checked: e.target.checked })} />
-                    )}
+                  <li key={s.id} className={s.checked && checks ? 'done' : ''}>
+                    {checks && <input type="checkbox" checked={!!s.checked} disabled={!edit} onChange={(e) => patchSub(t, s.id, { checked: e.target.checked })} />}
                     <Editable as="span" value={s.text} disabled={!edit} singleLine placeholder="Subitem" onCommit={(v) => patchSub(t, s.id, { text: v })} />
-                    {s.dueDate && <span className={`due ${isOverdue(s.dueDate) && !s.checked ? 'overdue' : ''}`}>{s.dueDate}</span>}
+                    <DueDate value={subDate(s)} done={s.checked} edit={edit} onChange={(iso) => patchSub(t, s.id, v2 ? { date: iso } : { dueDate: storeDate(iso, false) })} />
                     {edit && (
                       <span className="row-actions">
                         <button title="Delete subitem" onClick={() => patch(t.id, { subtasks: subs(t).filter((x) => x.id !== s.id) })}>
@@ -149,7 +226,7 @@ export function ListBody({ panel, edit, update }: BodyProps) {
       {edit && (
         <input
           className="add-input"
-          placeholder={checks ? 'Add new todo' : 'Add new item'}
+          placeholder={checks ? 'Add new todo' : process ? 'Add step' : 'Add new item'}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && add()}
@@ -504,6 +581,14 @@ export const BODIES: Record<string, (p: BodyProps) => JSX.Element> = {
   image: ImageBody,
 };
 
+// Picks the body for a panel by its shape, so old and format 2 panels can
+// sit on the same board.
+export function bodyFor(p: Panel): ((props: BodyProps) => JSX.Element | null) | undefined {
+  if (p.type === 'note' && p.doc && typeof p.doc === 'object') return NoteDocBody;
+  if (p.type === 'table' && Array.isArray(p.columns)) return TableGridBody;
+  return BODIES[p.type];
+}
+
 export const PANEL_TYPES: { type: string; label: string }[] = [
   { type: 'checklist', label: 'Checklist' },
   { type: 'list', label: 'List' },
@@ -515,6 +600,40 @@ export const PANEL_TYPES: { type: string; label: string }[] = [
   { type: 'qna', label: 'Q&A' },
   { type: 'shelf', label: 'Shelf' },
 ];
+
+// The add-panel menu for an upgraded (format 2) board: one List type.
+export const PANEL_TYPES_V2: { type: string; label: string }[] = [
+  { type: 'list', label: 'List' },
+  { type: 'note', label: 'Note' },
+  { type: 'table', label: 'Table' },
+  { type: 'links', label: 'Links' },
+  { type: 'image', label: 'Image' },
+  { type: 'qna', label: 'Q&A' },
+  { type: 'shelf', label: 'Shelf' },
+];
+
+export function blankPanelV2(type: string): Panel {
+  const base = blankPanel(type);
+  switch (type) {
+    case 'list':
+      return { id: base.id, type: 'list', title: 'List', panelBg: '', style: 'checklist', todos: [] };
+    case 'note':
+      return { id: base.id, type: 'note', title: 'Note', panelBg: '', doc: { type: 'doc', content: [{ type: 'paragraph' }] } };
+    case 'table': {
+      const cols = [0, 1, 2].map(() => ({ id: newId('col'), name: '' }));
+      return { id: base.id, type: 'table', title: 'Table', panelBg: '', columns: cols, rows: [{ id: newId('row'), cells: {} }] };
+    }
+  }
+  return base;
+}
+
+export function panelTypesFor(board: BoardData | null | undefined) {
+  return boardFormat(board) >= FORMAT ? PANEL_TYPES_V2 : PANEL_TYPES;
+}
+
+export function blankFor(type: string, board: BoardData | null | undefined): Panel {
+  return boardFormat(board) >= FORMAT ? blankPanelV2(type) : blankPanel(type);
+}
 
 export function blankPanel(type: string): Panel {
   const id = newId(type === 'qna' ? 'qna' : type);

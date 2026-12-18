@@ -10,9 +10,10 @@ export type Todo = {
   checked?: boolean;
   date?: string;
   description?: string;
+  time?: string; // process-style lists
   subtasks?: Subtask[] | string;
 };
-export type Subtask = { id: string; text?: string; checked?: boolean; dueDate?: string; description?: string };
+export type Subtask = { id: string; text?: string; checked?: boolean; date?: string; dueDate?: string; description?: string };
 export type Step = { id: string; text?: string; description?: string; time?: string };
 export type QA = { id: string; question?: string; answer?: string };
 export type LinkItem = { id: string; title?: string; url?: string; newTab?: boolean };
@@ -38,6 +39,10 @@ export type Panel = {
   // type-specific
   todos?: Todo[];
   listStyle?: 'ordered' | 'unordered';
+  style?: 'checklist' | 'bullets' | 'numbers' | 'process'; // format 2 lists
+  doc?: import('@tiptap/core').JSONContent; // format 2 notes
+  columns?: { id: string; name: string }[]; // format 2 tables
+  rows?: { id: string; cells: Record<string, string> }[];
   content?: string;
   steps?: Step[];
   showNumbers?: boolean;
@@ -65,6 +70,7 @@ export type BoardSettings = {
   theme?: 'dark' | 'light';
   isPublic?: boolean;
   isDefault?: boolean;
+  format?: number; // 2 once the board is upgraded for the new app
 };
 
 export type BoardData = {

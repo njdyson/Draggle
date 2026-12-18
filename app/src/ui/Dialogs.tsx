@@ -4,6 +4,7 @@ import type { BoardData, Panel } from '../types';
 import { getLayout, maxZ, stripMeta, withFreshIds } from '../board';
 import { dispatch, openBoard, refreshBoards, useApp } from '../store';
 import { useView } from '../view';
+import { forBoard } from '../format2';
 import { panelText } from './PanelFrame';
 import { toast } from './Notices';
 
@@ -223,7 +224,7 @@ export function TemplatesDialog({ board, close }: { board: BoardData; close: () 
               onClick={() => {
                 const v = useView.getState();
                 const l = getLayout(t.template);
-                const panel = withFreshIds(t.template);
+                const panel = forBoard(withFreshIds(t.template), board);
                 dispatch({
                   type: 'create_panel',
                   panel: { ...panel, layoutDesktop: { left: v.panX + 60 / v.zoom, top: v.panY + 60 / v.zoom, width: l.width, height: l.height, zIndex: maxZ(board) + 1 } },
