@@ -698,6 +698,12 @@ li:hover > div > .row-actions,
 .shelf-title {
   flex: 1;
 }
+/* Shelf row buttons sit in the row itself, so they stay inside the panel. */
+.shelf-list .row-actions {
+  position: static;
+  background: none;
+  box-shadow: none;
+}
 
 /* Locked, notices, dialogs, login */
 .locked {
