@@ -377,8 +377,50 @@
         URL.revokeObjectURL(url);
     };
 
+    // Stored panel data is turned into HTML by string templates below, so clean it
+    // first: HTML fragments go through DOMPurify (keeps formatting, drops scripts and
+    // event handlers), and values that end up inside attributes lose quote and angle
+    // characters so they cannot break out of the attribute.
+    var ATTR_KEYS = /^(id|.*Id|dueDate|due|time|panelBg|bg|color|colour|url|href|src|listStyle|type|kind|mode)$/;
+    function cleanString(key, value) {
+        if (typeof value !== 'string') return value;
+        if (key && ATTR_KEYS.test(key)) {
+            return value.replace(/["'<>`]/g, '');
+        }
+        if (/<[a-z!\/]/i.test(value) && window.DOMPurify) {
+            return purifyHtml(value);
+        }
+        return value;
+    }
+    var PURIFY_OPTS = { ADD_ATTR: ['contenteditable', 'tabindex', 'spellcheck'] };
+    function purifyHtml(html) {
+        // Table rows parsed on their own lose their <tr>/<td> tags, so parse them
+        // inside a <table> and hand back just the table's contents.
+        if (/^\s*<(tbody|thead|tfoot|tr|td|th|colgroup|col|caption)\b/i.test(html)) {
+            var frag = window.DOMPurify.sanitize('<table>' + html + '</table>',
+                Object.assign({ RETURN_DOM_FRAGMENT: true }, PURIFY_OPTS));
+            var table = frag.querySelector('table');
+            return table ? table.innerHTML : '';
+        }
+        return window.DOMPurify.sanitize(html, PURIFY_OPTS);
+    }
+    function sanitizeItemData(obj, depth) {
+        if (!obj || typeof obj !== 'object' || (depth || 0) > 12) return obj;
+        Object.keys(obj).forEach(function (key) {
+            var v = obj[key];
+            if (typeof v === 'string') {
+                obj[key] = cleanString(Array.isArray(obj) ? '' : key, v);
+            } else if (v && typeof v === 'object') {
+                sanitizeItemData(v, (depth || 0) + 1);
+            }
+        });
+        return obj;
+    }
+    window.sanitizeItemData = sanitizeItemData;
+
     function createPanelFromItem(item, options) {
         if (!item || !item.type) return '';
+        sanitizeItemData(item);
         var opts = options || {};
         var panelHtml = '';
         var panelId = opts.forceNewId ? ensureId('', item.type || 'panel') : ensureId(item.id, item.type || 'panel');

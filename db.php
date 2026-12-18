@@ -44,3 +44,23 @@ function getDb() {
 
     return $pdo;
 }
+
+// Schema checks (CREATE TABLE / ALTER TABLE) used to run on every request.
+// They now run once per schema version; a marker file outside the web root
+// records that a version has been checked. Bump the version string at the
+// call site whenever a schema change is added.
+function draggleStateDir() {
+    $dir = dirname(__DIR__) . '/draggle-state';
+    if (!is_dir($dir)) {
+        @mkdir($dir, 0700, true);
+    }
+    return $dir;
+}
+
+function draggleSchemaChecked($key) {
+    return is_file(draggleStateDir() . '/schema-' . preg_replace('/[^a-z0-9_-]/i', '', $key));
+}
+
+function draggleMarkSchemaChecked($key) {
+    @file_put_contents(draggleStateDir() . '/schema-' . preg_replace('/[^a-z0-9_-]/i', '', $key), gmdate('c') . "\n");
+}

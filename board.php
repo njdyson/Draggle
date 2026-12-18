@@ -4,22 +4,25 @@ require_once __DIR__ . '/db.php';
 
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $db = getDb();
-ensureUsersTable($db);
-ensureUsersColumns($db);
-ensureSessionsTable($db);
 // Use a dedicated table name to avoid clashing with any legacy schema
 $table = 'boards_app';
 $templatesTable = 'panel_templates';
 $archiveTable = 'panel_archives';
 
-ensureBoardsTable($db, $table);
-ensureBoardsColumns($db, $table);
-ensureLocksTable($db);
-ensureTemplatesTable($db, $templatesTable);
-ensureTemplatesColumns($db, $templatesTable);
-ensureArchiveTable($db, $archiveTable);
-ensureArchiveColumns($db, $archiveTable);
-ensureSharesTable($db);
+if (!draggleSchemaChecked('board-v1')) {
+    ensureUsersTable($db);
+    ensureUsersColumns($db);
+    ensureSessionsTable($db);
+    ensureBoardsTable($db, $table);
+    ensureBoardsColumns($db, $table);
+    ensureLocksTable($db);
+    ensureTemplatesTable($db, $templatesTable);
+    ensureTemplatesColumns($db, $templatesTable);
+    ensureArchiveTable($db, $archiveTable);
+    ensureArchiveColumns($db, $archiveTable);
+    ensureSharesTable($db);
+    draggleMarkSchemaChecked('board-v1');
+}
 
 // Handle lightweight lock API before board CRUD
 $action = $_GET['action'] ?? '';
@@ -310,12 +313,6 @@ switch ($method) {
         $isOwner = $user && $row['user_id'] && $user['id'] === $row['user_id'];
         $isShared = $user ? isBoardSharedWithUser($db, $id, $user['id']) : false;
         $isPublic = (int) ($row['is_public'] ?? 0) === 1;
-        if (!$isPublic && !$isOwner && !$isShared) {
-            if ($user && $row['user_id'] === null && isLegacyOwner($user['email'])) {
-                claimLegacyBoard($db, $table, $id, $user['id']);
-                $isOwner = true;
-            }
-        }
         if (!$isPublic && !$isOwner && !$isShared) {
             respond(403, ['error' => 'Board is private']);
         }
@@ -1212,10 +1209,6 @@ function getBearerToken()
     if ($header && preg_match('/Bearer\\s(\\S+)/', $header, $matches)) {
         return $matches[1];
     }
-    // Fallback: allow token via query param when headers are stripped (e.g., some mobile contexts)
-    if (!empty($_GET['token'])) {
-        return preg_replace('/[^a-zA-Z0-9]/', '', $_GET['token']);
-    }
     return null;
 }
 
@@ -1228,10 +1221,6 @@ function ensureBoardOwnerForWrite(PDO $db, $table, $id, $user)
         respond(404, ['error' => 'Board not found']);
     }
     $ownerId = $row['user_id'];
-    if ($ownerId === null && isLegacyOwner($user['email'])) {
-        claimLegacyBoard($db, $table, $id, $user['id']);
-        return;
-    }
     if ($ownerId !== $user['id']) {
         respond(403, ['error' => 'Board access denied']);
     }
@@ -1256,10 +1245,6 @@ function ensureBoardEditorForWrite(PDO $db, $table, $id, $user)
         respond(404, ['error' => 'Board not found']);
     }
     $ownerId = $row['user_id'];
-    if ($ownerId === null && isLegacyOwner($user['email'])) {
-        claimLegacyBoard($db, $table, $id, $user['id']);
-        return;
-    }
     if ($ownerId === $user['id']) {
         return;
     }
@@ -1350,17 +1335,6 @@ function updateLastBoardId(PDO $db, $userId, $boardId)
     $stmt->execute([':bid' => $boardId, ':uid' => $userId]);
 }
 
-function isLegacyOwner($email)
-{
-    $admin = draggleConfig('ADMIN_EMAIL');
-    return $admin !== '' && strtolower((string) $email) === strtolower($admin);
-}
-
-function claimLegacyBoard(PDO $db, $table, $id, $userId)
-{
-    $stmt = $db->prepare("UPDATE {$table} SET user_id = :uid WHERE id = :id AND user_id IS NULL");
-    $stmt->execute([':uid' => $userId, ':id' => $id]);
-}
 
 function generateUuid()
 {
