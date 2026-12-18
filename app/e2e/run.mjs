@@ -965,14 +965,18 @@ if (process.env.E2E_AI) {
   });
 }
 
-await test('on a phone, an open panel can be added to a shelf, with undo', async (newPage) => {
+await test('on a phone, a shelf can be made and an open panel added to it, with undo', async (newPage) => {
   const desk = await newPage();
   const email = await register(desk);
-  await addPanel(desk, 'Shelf');
   await addPanel(desk, 'Note');
   await saved(desk);
   const page = await newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await login(page, email);
+  // A shelf can be made on the phone too.
+  await page.getByRole('button', { name: 'New panel' }).click();
+  await page.locator('.m-sheet').getByRole('button', { name: 'Shelf', exact: true }).click();
+  await page.getByText('This shelf is empty.').waitFor();
+  await page.getByRole('button', { name: 'Back' }).click();
   await page.locator('.mobile-item', { hasText: 'Note' }).first().click();
   await page.getByRole('button', { name: 'Add to shelf' }).click();
   await page.locator('.m-shelf-pick button').first().click();
