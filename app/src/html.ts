@@ -6,7 +6,9 @@ const OPTS = { ADD_ATTR: ['contenteditable', 'tabindex', 'spellcheck', 'target']
 export function clean(html: string | undefined | null): string {
   if (!html) return '';
   const value = String(html);
-  if (!/<[a-z!/]/i.test(value)) return escapeText(value);
+  // Plain text is escaped, but HTML entities saved by the old app
+  // (such as &nbsp; or &amp;) are kept as entities, not shown literally.
+  if (!/<[a-z!/]/i.test(value)) return /&(#\d+|#x[0-9a-f]+|[a-z]+\d*);/i.test(value) ? (DOMPurify.sanitize(value, OPTS) as string) : escapeText(value);
   // Table rows parsed on their own lose their <tr>/<td> tags.
   if (/^\s*<(tbody|thead|tfoot|tr|td|th|colgroup|col|caption)\b/i.test(value)) {
     const frag = DOMPurify.sanitize(`<table>${value}</table>`, { ...OPTS, RETURN_DOM_FRAGMENT: true });
