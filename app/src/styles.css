@@ -1989,3 +1989,77 @@ li:has(.editable:focus) > .todo-row > .row-actions,
   padding: 3px 10px;
   font-size: 13px;
 }
+
+/* Widget panels: a sandboxed frame that fills the panel. */
+.panel-widget .panel-body {
+  padding: 0 6px 6px;
+  overflow: hidden;
+}
+.mobile-panel .widget-body {
+  height: calc(100dvh - 150px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  min-height: 300px;
+}
+.widget-body {
+  height: 100%;
+  min-height: 120px;
+  display: flex;
+  flex-direction: column;
+}
+.widget-frame {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.widget-frame iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: transparent;
+}
+body:has(.panel.dragging) .widget-frame iframe {
+  pointer-events: none;
+}
+.widget-empty {
+  justify-content: center;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 8px;
+}
+.widget-empty p {
+  margin: 0;
+}
+.widget-start {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.widget-examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0;
+}
+.widget-examples .chip {
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  text-align: left;
+  border: 1px solid var(--line);
+  background: var(--faint, transparent);
+}
+.widget-preview .widget-frame {
+  height: 340px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  margin: 6px 0;
+}
+.widget-code textarea.code {
+  width: 100%;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  white-space: pre;
+  tab-size: 2;
+}

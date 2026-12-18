@@ -20,11 +20,13 @@ export type AiStatus = {
   providers: Partial<Record<AiProvider, { label: string; set: boolean; last4: string | null; models: AiModel[]; imageModels?: AiModel[] }>>;
   writing: string | null;
   image?: string | null;
+  widget?: string | null;
 };
 export type AiKind = 'list' | 'note' | 'qna';
 export type AiTextKind = AiKind | 'continue' | 'rewrite';
 export type AiImageReply = { image: { mime: string; data: string }; provider: AiProvider; model: string };
 export type AiResult = { title: string; items?: { text?: string; description?: string; question?: string; answer?: string }[]; html?: string };
+export type AiWidgetReply = { html: string; title: string; provider: AiProvider; model: string; usage: { input: number; output: number }; ms?: number };
 export type AiReply = { result: AiResult; provider: AiProvider; model: string; usage: { input: number; output: number } };
 
 export class AiError extends Error {
@@ -52,6 +54,8 @@ async function call<T>(action: string, body?: unknown): Promise<T> {
     throw new AiError('Could not reach Draggle. Check your connection.');
   }
   const json = (await res.json().catch(() => ({}))) as T & { error?: string; needsKey?: boolean };
+  // Long requests (widgets) answer 200 at once and report errors in the body.
+  if (res.ok && json.error) throw new AiError(json.error, !!json.needsKey);
   if (!res.ok) {
     if (res.status === 504 || (res.status === 500 && !json.error)) throw new AiError('The request took too long for the server. Try a shorter request or less context.');
     throw new AiError(json.error || `AI request failed (${res.status})`, !!json.needsKey);
@@ -75,7 +79,7 @@ export const useAi = create<{ status: AiStatus | null; load: () => Promise<void>
 export const aiApi = {
   saveKey: (provider: AiProvider, key: string) => call<AiStatus>('save_key', { provider, key }),
   removeKey: (provider: AiProvider) => call<AiStatus>('remove_key', { provider }),
-  saveSettings: (s: { writing?: string; image?: string }) => call<AiStatus>('save_settings', s),
+  saveSettings: (s: { writing?: string; image?: string; widget?: string }) => call<AiStatus>('save_settings', s),
   generate: (req: {
     kind: AiTextKind;
     prompt: string;
@@ -87,6 +91,7 @@ export const aiApi = {
     selection?: string;
   }) => call<AiReply>('generate', req),
   image: (req: { prompt: string; aspect: string; brief?: string; source?: { mime: string; data: string } }) => call<AiImageReply>('image', req),
+  widget: (req: { prompt: string; brief?: string; context?: { title: string; text: string }[]; current?: string; data?: unknown }) => call<AiWidgetReply>('widget', req),
 };
 
 export function hasKey(s: AiStatus | null): boolean {
@@ -97,8 +102,8 @@ export function hasImageModel(s: AiStatus | null): boolean {
   return !!s && Object.values(s.providers).some((p) => p?.set && (p.imageModels || []).length > 0);
 }
 
-export function modelLabel(s: AiStatus | null, job: 'writing' | 'image' = 'writing'): string {
-  const choice = job === 'image' ? s?.image : s?.writing;
+export function modelLabel(s: AiStatus | null, job: 'writing' | 'image' | 'widget' = 'writing'): string {
+  const choice = job === 'image' ? s?.image : job === 'widget' ? s?.widget : s?.writing;
   if (!s || !choice) return '';
   const [p, m] = choice.split(/:(.*)/s);
   const prov = s.providers[p as AiProvider];
@@ -107,8 +112,9 @@ export function modelLabel(s: AiStatus | null, job: 'writing' | 'image' = 'writi
 }
 
 // What AI can do for a panel: write it (list, note, Q&A) or make its image.
-export function aiTargetOf(p: Panel): AiKind | 'image' | null {
+export function aiTargetOf(p: Panel): AiKind | 'image' | 'widget' | null {
   if (p.type === 'image') return 'image';
+  if (p.type === 'widget') return 'widget';
   return aiKindOf(p);
 }
 

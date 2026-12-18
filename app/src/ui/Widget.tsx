@@ -1,0 +1,344 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { create } from 'zustand';
+import { aiApi, AiError, hasKey, useAi, type AiWidgetReply } from '../ai';
+import type { BodyProps } from '../panels/bodies';
+import type { BoardData, Panel } from '../types';
+import {
+  dataBytes,
+  downloadWidget,
+  looksLikeWidget,
+  pickHtmlFile,
+  readTheme,
+  registerWidgetFrame,
+  WIDGET_MAX_DATA_BYTES,
+  WIDGET_MAX_HTML_BYTES,
+  WIDGET_SANDBOX,
+  widgetDocument,
+  widgetTitle,
+  type WidgetTheme,
+} from '../widget';
+import { aiReady, AiErrorLine, openAiGenerate, openAiSettings, useAiDialogBasics } from './AiDialogs';
+import { useAiContext } from './AiContext';
+import { panelText } from './PanelFrame';
+import { toast } from './Notices';
+
+// Which widget is having its HTML edited by hand. AiHost draws the dialog.
+export const useWidgetUi = create<{ codeFor: string | null }>(() => ({ codeFor: null }));
+export const openWidgetCode = (panelId: string) => useWidgetUi.setState({ codeFor: panelId });
+
+const DEFAULT_TITLES = new Set(['', 'Widget']);
+
+// Fields to write when a widget gets new HTML. The title follows the
+// widget's own <title> unless the user has named the panel.
+export function widgetFields(panel: Panel, html: string, title?: string): Partial<Panel> {
+  const name = (title || widgetTitle(html)).trim();
+  return { widgetHtml: html, ...(name && DEFAULT_TITLES.has((panel.title || '').trim()) ? { title: name } : {}) };
+}
+
+function useTheme(ref: React.RefObject<HTMLElement | null>): WidgetTheme | null {
+  const [theme, setTheme] = useState<WidgetTheme | null>(null);
+  useEffect(() => {
+    const check = () => {
+      const t = readTheme(ref.current);
+      setTheme((old) => (old && JSON.stringify(old) === JSON.stringify(t) ? old : t));
+    };
+    check();
+    // Theme and panel colour changes touch these attributes.
+    const mo = new MutationObserver(check);
+    mo.observe(document.body, { attributes: true, attributeFilter: ['data-theme'] });
+    const panelEl = ref.current?.closest('.panel, .mobile-panel');
+    if (panelEl) mo.observe(panelEl, { attributes: true, attributeFilter: ['style', 'class'] });
+    return () => mo.disconnect();
+  }, [ref]);
+  return theme;
+}
+
+// A running widget. The frame is rebuilt only when the HTML changes; data,
+// theme and edit access reach it as messages so it never reloads mid-use.
+export function WidgetFrame({ html, data, edit, onSave, title }: { html: string; data: unknown; edit: boolean; onSave?: (data: unknown) => void; title?: string }) {
+  const wrap = useRef<HTMLDivElement>(null);
+  const frame = useRef<HTMLIFrameElement>(null);
+  const theme = useTheme(wrap);
+  const latest = useRef({ data, edit, theme, onSave });
+  latest.current = { data, edit, theme, onSave };
+  // The JSON the frame already has, so echoes of its own saves aren't sent back.
+  const known = useRef<string>(JSON.stringify(data ?? null));
+
+  const doc = useMemo(
+    () => (theme ? widgetDocument(html, { data: latest.current.data ?? null, theme: latest.current.theme!, edit: latest.current.edit }) : ''),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [html, !!theme],
+  );
+  useEffect(() => {
+    known.current = JSON.stringify(latest.current.data ?? null);
+  }, [doc]);
+
+  useEffect(() => {
+    const win = frame.current?.contentWindow;
+    if (!win) return;
+    return registerWidgetFrame(win, {
+      ready: () => undefined,
+      save: (next) => {
+        const json = JSON.stringify(next ?? null);
+        if (json === known.current) return;
+        if (!latest.current.edit || !latest.current.onSave) return;
+        if (dataBytes(next) > WIDGET_MAX_DATA_BYTES) {
+          toast('This widget tried to save more than 200 KB of data, so the change was not saved.');
+          return;
+        }
+        known.current = json;
+        latest.current.onSave(next);
+      },
+    });
+  }, [doc]);
+
+  // Changes from elsewhere (another device, Undo) go to the frame.
+  useEffect(() => {
+    const json = JSON.stringify(data ?? null);
+    if (json === known.current) return;
+    known.current = json;
+    frame.current?.contentWindow?.postMessage({ draggle: 'data', data: data ?? null }, '*');
+  }, [data]);
+  useEffect(() => {
+    if (theme) frame.current?.contentWindow?.postMessage({ draggle: 'theme', theme }, '*');
+  }, [theme]);
+  useEffect(() => {
+    frame.current?.contentWindow?.postMessage({ draggle: 'edit', edit }, '*');
+  }, [edit]);
+
+  return (
+    <div className="widget-frame" ref={wrap}>
+      {doc && <iframe ref={frame} key={doc.length + html.slice(0, 64)} title={title || 'Widget'} sandbox={WIDGET_SANDBOX} srcDoc={doc} referrerPolicy="no-referrer" data-testid="widget-frame" />}
+    </div>
+  );
+}
+
+export function WidgetBody({ panel, edit, update }: BodyProps) {
+  const html = typeof panel.widgetHtml === 'string' ? panel.widgetHtml : '';
+  const aiOn = useAi((s) => !!s.status?.configured && hasKey(s.status));
+  // Widgets run code someone wrote, so on boards you can't edit they wait for a click.
+  const [run, setRun] = useState(edit);
+
+  if (!html) {
+    return (
+      <div className="widget-body widget-empty" data-testid="widget-empty">
+        <p className="muted">A widget is a small tool that runs in this panel: a calculator, tracker, timer, Kanban board, chart…</p>
+        {edit ? (
+          <div className="widget-start">
+            {aiOn && (
+              <button className="primary" onClick={() => openAiGenerate(panel.id)} data-testid="widget-build-ai">
+                ✨ Build with AI
+              </button>
+            )}
+            <button onClick={() => openWidgetCode(panel.id)} data-testid="widget-paste">
+              Paste HTML
+            </button>
+            <button
+              onClick={async () => {
+                const text = await pickHtmlFile();
+                if (text === null) return;
+                if (!text || !looksLikeWidget(text)) return toast(text ? 'That file doesn’t look like a widget.' : 'That file is too big for a widget (400 KB at most).');
+                update(widgetFields(panel, text));
+              }}
+            >
+              Import file
+            </button>
+            {!aiOn && <span className="muted small">Add an AI key in AI settings to build widgets by describing them.</span>}
+          </div>
+        ) : (
+          <p className="muted">This widget is empty.</p>
+        )}
+      </div>
+    );
+  }
+  if (!run) {
+    return (
+      <div className="widget-body widget-empty">
+        <p className="muted">This widget runs code. It can’t reach the internet or your account.</p>
+        <button onClick={() => setRun(true)} data-testid="widget-run">
+          Run widget
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="widget-body">
+      <WidgetFrame html={html} data={panel.widgetData ?? null} edit={edit} title={panel.title} onSave={(widgetData) => update({ widgetData })} />
+    </div>
+  );
+}
+
+const EXAMPLES = [
+  'A Pomodoro timer with 25/5 minute cycles and a count of sessions today',
+  'A Kanban board with To do, Doing and Done columns; drag cards between them',
+  'A habit tracker for this week with a streak count',
+  'A loan repayment calculator with a chart of the balance over time',
+];
+
+// Build or change a widget by describing it.
+export function WidgetAiDialog({ panel, board, update, close }: { panel: Panel; board: BoardData; update: (f: Partial<Panel>) => void; close: () => void }) {
+  const { status, load } = useAi();
+  const current = typeof panel.widgetHtml === 'string' ? panel.widgetHtml : '';
+  const [prompt, setPrompt] = useState('');
+  const ctx = useAiContext(board, panel, panelText, { current: false, extraChars: prompt.length + current.length, job: 'widget' });
+  const [busy, setBusy] = useState(false);
+  const [started, setStarted] = useState(0);
+  const [now, setNow] = useState(0);
+  const [error, setError] = useState<{ text: string; needsKey?: boolean } | null>(null);
+  const [reply, setReply] = useState<AiWidgetReply | null>(null);
+  useAiDialogBasics(status, load, close, busy);
+  useEffect(() => {
+    if (!busy) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [busy]);
+
+  const generate = async () => {
+    if (!prompt.trim() || busy) return;
+    setBusy(true);
+    setStarted(Date.now());
+    setNow(Date.now());
+    setError(null);
+    setReply(null);
+    try {
+      const { brief, context } = ctx.payload();
+      setReply(await aiApi.widget({ prompt: prompt.trim(), brief, context, ...(current ? { current, data: panel.widgetData ?? null } : {}) }));
+    } catch (e) {
+      setError({ text: e instanceof Error ? e.message : 'Something went wrong', needsKey: e instanceof AiError && e.needsKey });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const use = () => {
+    if (!reply) return;
+    const before: Partial<Panel> = { widgetHtml: current, title: panel.title };
+    update(widgetFields(panel, reply.html, reply.title));
+    toast(current ? 'Widget updated.' : 'Widget added.', { label: 'Undo', run: () => update(before) });
+    close();
+  };
+
+  const secs = Math.max(0, Math.round((now - started) / 1000));
+  return (
+    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && !busy && close()}>
+      <div className="dialog wide ai-generate ai-widget" role="dialog" aria-label={current ? 'Change widget' : 'Build a widget'} data-testid="ai-widget">
+        <h2>{current ? 'Change widget with AI' : 'Build a widget with AI'}</h2>
+        {aiReady(status, openAiSettings) || (
+          <>
+            <textarea
+              autoFocus
+              rows={3}
+              placeholder={current ? 'e.g. Add a reset button and show totals per week' : `e.g. ${EXAMPLES[0]}`}
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              onKeyDown={(e) => (e.ctrlKey || e.metaKey) && e.key === 'Enter' && void generate()}
+              aria-label={current ? 'What should change?' : 'Describe the widget'}
+              data-testid="ai-prompt"
+            />
+            {!current && !prompt && (
+              <div className="widget-examples">
+                {EXAMPLES.map((x) => (
+                  <button key={x} className="chip" onClick={() => setPrompt(x)}>
+                    {x}
+                  </button>
+                ))}
+              </div>
+            )}
+            {ctx.ui}
+            {current && <p className="muted small">The widget’s saved data is sent too, so its new version can keep using it.</p>}
+            {!reply && (
+              <div className="row ai-go">
+                <button className="primary" disabled={!prompt.trim() || busy} onClick={() => void generate()} data-testid="ai-run">
+                  {busy ? `Building… ${secs}s` : current ? 'Change' : 'Build'}
+                </button>
+                {busy && <span className="muted small">Widgets usually take 20 to 90 seconds.</span>}
+              </div>
+            )}
+            {reply && (
+              <div className="ai-preview widget-preview" data-testid="ai-preview">
+                {reply.title && <div className="ai-preview-title">{reply.title}</div>}
+                <WidgetFrame html={reply.html} data={panel.widgetData ?? null} edit={false} title="Preview" />
+                <div className="muted small">
+                  Preview only: changes here aren’t saved. {reply.usage.input.toLocaleString()} tokens in, {reply.usage.output.toLocaleString()} out
+                  {reply.ms ? ` · ${Math.round(reply.ms / 1000)}s` : ''} · {reply.model}
+                </div>
+              </div>
+            )}
+            {reply && (
+              <div className="row ai-apply">
+                <button className="primary" onClick={use} data-testid="ai-use-widget">
+                  Use this widget
+                </button>
+                <button onClick={() => void generate()} disabled={busy}>
+                  {busy ? `Building… ${secs}s` : 'Try again'}
+                </button>
+              </div>
+            )}
+          </>
+        )}
+        <AiErrorLine error={error} openSettings={openAiSettings} />
+        <div className="dialog-actions">
+          <button onClick={close} disabled={busy}>
+            {reply ? 'Discard' : 'Cancel'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Paste or edit a widget's HTML by hand.
+export function WidgetCodeDialog({ panel, update, close }: { panel: Panel; update: (f: Partial<Panel>) => void; close: () => void }) {
+  const current = typeof panel.widgetHtml === 'string' ? panel.widgetHtml : '';
+  const [text, setText] = useState(current);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [close]);
+  const save = () => {
+    const html = text.trim();
+    if (html && !looksLikeWidget(html)) return setError('That doesn’t look like a widget. It needs HTML with a script, body or other elements.');
+    if (new TextEncoder().encode(html).length > WIDGET_MAX_HTML_BYTES) return setError('That is too big for a widget (400 KB at most).');
+    const before: Partial<Panel> = { widgetHtml: current, title: panel.title };
+    update(html ? widgetFields(panel, html) : { widgetHtml: '' });
+    if (current) toast('Widget saved.', { label: 'Undo', run: () => update(before) });
+    close();
+  };
+  return (
+    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && close()}>
+      <div className="dialog wide widget-code" role="dialog" aria-label="Widget HTML" data-testid="widget-code">
+        <h2>{current ? 'Edit widget HTML' : 'Paste widget HTML'}</h2>
+        <p className="muted small">
+          One HTML file with inline CSS and JavaScript. It runs sandboxed with no internet access. It can save data with <code>draggle.save(value)</code> and read it
+          back from <code>draggle.data</code>.
+        </p>
+        <textarea className="code" rows={18} spellCheck={false} value={text} onChange={(e) => setText(e.target.value)} autoFocus aria-label="Widget HTML" />
+        {error && <div className="error">{error}</div>}
+        <div className="dialog-actions">
+          <button onClick={close}>Cancel</button>
+          <button className="primary" onClick={save} data-testid="widget-code-save">
+            Save
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function widgetMenu(panel: Panel, update: (f: Partial<Panel>) => void) {
+  const html = typeof panel.widgetHtml === 'string' ? panel.widgetHtml : '';
+  return {
+    editHtml: () => openWidgetCode(panel.id),
+    exportFile: html ? () => downloadWidget(panel.title || 'widget', html) : null,
+    resetData:
+      panel.widgetData != null
+        ? () => {
+            const before = panel.widgetData;
+            update({ widgetData: null });
+            toast('Widget data cleared.', { label: 'Undo', run: () => update({ widgetData: before }) });
+          }
+        : null,
+  };
+}

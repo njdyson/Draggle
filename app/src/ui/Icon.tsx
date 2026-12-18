@@ -1,6 +1,6 @@
 // Flat line icons, one stroke colour (currentColor).
 
-export type IconName = 'list' | 'note' | 'shelf' | 'table' | 'links' | 'image' | 'video' | 'qna' | 'area' | 'search' | 'plus' | 'chevron' | 'back' | 'user' | 'down' | 'more' | 'calendar' | 'lock' | 'key';
+export type IconName = 'list' | 'note' | 'shelf' | 'table' | 'links' | 'image' | 'video' | 'qna' | 'area' | 'widget' | 'search' | 'plus' | 'chevron' | 'back' | 'user' | 'down' | 'more' | 'calendar' | 'lock' | 'key';
 
 const PATHS: Record<IconName, string> = {
   list: 'm4 7 2 2 3-3M4 15l2 2 3-3M13 8h7M13 16h7',
@@ -12,6 +12,7 @@ const PATHS: Record<IconName, string> = {
   video: 'M3 5h18v14H3zM10 9v6l5-3z',
   qna: 'M8 9a4 4 0 1 1 5 3.9V15M13 19h.01',
   area: 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4',
+  widget: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM16.5 13v7M13 16.5h7',
   search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.5-3.5',
   plus: 'M12 5v14M5 12h14',
   chevron: 'm9 6 6 6-6 6',

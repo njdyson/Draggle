@@ -963,6 +963,84 @@ if (process.env.E2E_AI) {
     const parts = lastSent().contents[0].parts;
     assert.ok(parts.some((p) => p.inlineData && p.inlineData.mimeType === 'image/jpeg' && p.inlineData.data.length > 100), 'the current image is sent');
   });
+
+  await test('Build a widget with AI: it runs sandboxed with no network, saves its data and syncs it', async (newPage) => {
+    const page = await newPage();
+    const email = await register(page);
+    await api(page, 'POST', '/ai.php?action=save_key', { provider: 'google', key: 'test-google-key' });
+    await page.reload();
+    await saved(page);
+    const panel = await addPanel(page, 'Widget');
+    await panel.getByTestId('widget-build-ai').click();
+    const dlg = page.getByTestId('ai-widget');
+    await dlg.getByTestId('ai-prompt').fill('A click counter');
+    await dlg.getByTestId('ai-run').click();
+    const preview = dlg.getByTestId('ai-preview').frameLocator('iframe');
+    await preview.getByText('Count: 0').waitFor({ timeout: 30000 });
+    const sent = lastSent();
+    assert.ok(sent.systemInstruction.parts[0].text.includes('draggle.save'));
+    assert.ok(!sent.contents[0].parts[0].text.includes('<current_widget>'));
+    await dlg.getByTestId('ai-use-widget').click();
+    assert.equal(await panel.locator('.panel-title').inputValue(), 'Click counter');
+    const frame = panel.frameLocator('iframe');
+    await frame.getByText('net: blocked').waitFor();
+    await frame.getByText('parent: blocked').waitFor();
+    await frame.getByText('theme:dark').waitFor();
+    await frame.getByText('edit:true').waitFor();
+    await frame.getByRole('button', { name: /Count/ }).click();
+    await frame.getByRole('button', { name: /Count/ }).click();
+    await frame.getByText('Count: 2').waitFor();
+    await page.waitForTimeout(700);
+    await saved(page);
+    const board = await boardJson(page);
+    const w = (board.items || []).find((p) => p.type === 'widget');
+    assert.deepEqual(w.widgetData, { count: 2 });
+    assert.ok(w.widgetHtml.startsWith('<!DOCTYPE html>') && w.widgetHtml.endsWith('</html>'), 'fences and chatter are stripped');
+
+    // A second device sees the count change without reloading.
+    const other = await newPage();
+    await login(other, email);
+    const otherFrame = other.locator('.panel-widget').frameLocator('iframe');
+    await otherFrame.getByText('Count: 2').waitFor();
+    await frame.getByRole('button', { name: /Count/ }).click();
+    await page.waitForTimeout(700);
+    await saved(page);
+    await catchUp(other);
+    await otherFrame.getByText('Count: 3').waitFor();
+
+    // Change with AI sends the current widget and its data, and keeps the data.
+    await panel.getByLabel('Panel menu').click();
+    await page.getByRole('button', { name: 'Change widget with AI…' }).click();
+    const dlg2 = page.getByTestId('ai-widget');
+    await dlg2.getByTestId('ai-prompt').fill('Add a reset button');
+    await dlg2.getByTestId('ai-run').click();
+    await dlg2.getByTestId('ai-preview').frameLocator('iframe').getByText('Count: 3').waitFor({ timeout: 30000 });
+    const text = lastSent().contents[0].parts[0].text;
+    assert.ok(text.includes('<current_widget>') && text.includes('<current_data>\n{"count":3}'));
+    await dlg2.getByTestId('ai-use-widget').click();
+    await frame.getByText('Count: 3').waitFor();
+    await page.locator('.notice').getByText('Undo').click();
+    await saved(page);
+  });
+
+  await test('Widgets can be pasted as HTML without AI and keep their data', async (newPage) => {
+    const page = await newPage();
+    await register(page);
+    const panel = await addPanel(page, 'Widget');
+    await panel.getByTestId('widget-paste').click();
+    const code = page.getByTestId('widget-code');
+    await code.locator('textarea').fill('<!doctype html><title>Hello box</title><div id="x">hi</div><script>document.getElementById("x").textContent = "Saved " + JSON.stringify(draggle.data); draggle.save({ a: 1 });</script>');
+    await code.getByTestId('widget-code-save').click();
+    await panel.frameLocator('iframe').getByText('Saved null').waitFor();
+    assert.equal(await panel.locator('.panel-title').inputValue(), 'Hello box');
+    await page.waitForTimeout(700);
+    await saved(page);
+    const board = await boardJson(page);
+    assert.deepEqual((board.items || []).find((p) => p.type === 'widget').widgetData, { a: 1 });
+    await page.reload();
+    await saved(page);
+    await page.locator('.panel-widget').frameLocator('iframe').getByText('Saved {"a":1}').waitFor();
+  });
 }
 
 await test('on a phone, a shelf can be made and an open panel added to it, with undo', async (newPage) => {
