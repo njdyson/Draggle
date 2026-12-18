@@ -186,12 +186,13 @@ function searchText(p: Panel): string {
   if (p.todos) parts.push(...p.todos.map((t) => toPlain(t.text || '')));
   if (p.type === 'note') parts.push(p.doc ? docText(p.doc) : toPlain(p.content));
   if (p.type === 'shelf') parts.push(...(p.items || []).map((e) => e.title || e.panel?.title || ''));
+  if (Array.isArray(p.videos)) parts.push(...p.videos.map((v) => v.title || ''));
   return parts.join(' ').toLowerCase();
 }
 
 function iconFor(type: string, p?: Panel): IconName {
   if (type === 'checklist' || type === 'process' || type === 'list') return 'list';
-  if (['note', 'shelf', 'table', 'links', 'image', 'qna', 'area'].includes(type)) return type as IconName;
+  if (['note', 'shelf', 'table', 'links', 'image', 'video', 'qna', 'area'].includes(type)) return type as IconName;
   return p?.todos ? 'list' : 'note';
 }
 
