@@ -1,0 +1,69 @@
+name: Deploy
+
+# Uploads the repo to the Fasthosts web space over SSH (rsync).
+# Production is manual only. Dry run is on by default and only lists changes.
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Where to deploy
+        type: choice
+        options: [production, staging]
+        default: staging
+      dry_run:
+        description: Only list what would change
+        type: boolean
+        default: true
+  push:
+    branches: [main]
+
+concurrency:
+  group: deploy-${{ github.event.inputs.target || 'staging' }}
+  cancel-in-progress: false
+
+env:
+  SSH_HOST: ssh.draggle.app
+  SSH_PORT: "1022"
+  SSH_USER: csh3178330
+  KNOWN_HOSTS: "[ssh.draggle.app]:1022 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICAb7GoirtEov/5iqP03N7f9/EvtZ47eqELPmaKn3OcW"
+
+jobs:
+  deploy:
+    # Pushes to main deploy to staging only once the STAGING_PATH variable exists.
+    if: github.event_name == 'workflow_dispatch' || vars.STAGING_PATH != ''
+    runs-on: ubuntu-latest
+    environment: ${{ github.event.inputs.target || 'staging' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pick target folder
+        id: target
+        run: |
+          TARGET="${{ github.event.inputs.target || 'staging' }}"
+          if [ "$TARGET" = "production" ]; then
+            echo "path=htdocs/" >> "$GITHUB_OUTPUT"
+          else
+            if [ -z "${{ vars.STAGING_PATH }}" ]; then echo "STAGING_PATH variable is not set"; exit 1; fi
+            echo "path=${{ vars.STAGING_PATH }}" >> "$GITHUB_OUTPUT"
+          fi
+          if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then echo "dry=--dry-run" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Set up SSH key
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      - name: Check config.php exists on the server
+        run: |
+          ssh -i ~/.ssh/deploy_key -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" \
+            "test -f '${{ steps.target.outputs.path }}config.php'" \
+            || { echo "config.php missing in ${{ steps.target.outputs.path }}. Create it from config.sample.php first."; exit 1; }
+
+      - name: Upload with rsync
+        run: |
+          rsync -rlvz --checksum --itemize-changes ${{ steps.target.outputs.dry }} \
+            --exclude-from=.deployignore \
+            -e "ssh -i $HOME/.ssh/deploy_key -p $SSH_PORT" \
+            ./ "$SSH_USER@$SSH_HOST:${{ steps.target.outputs.path }}"
