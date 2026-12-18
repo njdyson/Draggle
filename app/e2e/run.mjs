@@ -965,6 +965,28 @@ if (process.env.E2E_AI) {
   });
 }
 
+await test('on a phone, an open panel can be added to a shelf, with undo', async (newPage) => {
+  const desk = await newPage();
+  const email = await register(desk);
+  await addPanel(desk, 'Shelf');
+  await addPanel(desk, 'Note');
+  await saved(desk);
+  const page = await newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await login(page, email);
+  await page.locator('.mobile-item', { hasText: 'Note' }).first().click();
+  await page.getByRole('button', { name: 'Add to shelf' }).click();
+  await page.locator('.m-shelf-pick button').first().click();
+  await page.getByTestId('mobile-list').waitFor();
+  await saved(page);
+  let data = await boardJson(page);
+  assert.equal(data.items.filter((p) => p.type === 'note').length, 0, 'note left the board');
+  assert.equal(data.items.find((p) => p.type === 'shelf').items.length, 1, 'note is on the shelf');
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await saved(page);
+  data = await boardJson(page);
+  assert.equal(data.items.filter((p) => p.type === 'note').length, 1, 'undo puts it back');
+});
+
 await browser.close();
 const failed = results.filter(([, ok]) => !ok).length;
 console.log(`\n${results.length} tests, ${failed} failed`);
