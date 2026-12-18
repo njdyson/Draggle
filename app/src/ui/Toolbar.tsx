@@ -9,12 +9,6 @@ import type { BoardData, BoardSettings } from '../types';
 import type { SyncStatus } from '../sync/engine';
 import { ArchiveDialog, SearchDialog, ShareDialog, TemplatesDialog, exportBoard, useImportBoard } from './Dialogs';
 import { toast } from './Notices';
-import { boardFormat, FORMAT } from '../format2';
-import { undoUpgrade, upgradeAllBoards, upgradeCurrentBoard } from '../upgrade';
-
-const UPGRADE_WARNING =
-  'This merges Checklist, List and Process panels into one List panel, and moves notes and tables to the new editor. ' +
-  'A copy of the board is kept so you can undo it.\n\nAfter upgrading, the board can only be edited here at /next/, not in the old app.';
 
 const STATUS: Record<SyncStatus, string> = {
   loading: 'Loading…',
@@ -76,7 +70,7 @@ export function Toolbar({ board, mobile }: { board: BoardData; mobile: boolean }
     <header className="toolbar">
       <div className="tb-left">
         <button className="tb-board" onClick={() => setOpen(open === 'boards' ? null : 'boards')} data-testid="board-picker">
-          {board.title || 'Untitled board'} ▾
+          {board.title || 'Untitled board'} <span className="tb-caret">▾</span>
         </button>
         {open === 'boards' && (
           <div className="menu tb-menu" onMouseLeave={() => setOpen(null)}>
@@ -98,75 +92,7 @@ export function Toolbar({ board, mobile }: { board: BoardData; mobile: boolean }
             >
               + New board
             </button>
-            {access.edit && (
-              <button
-                onClick={() => {
-                  setOpen(null);
-                  const title = window.prompt('Rename board', board.title);
-                  if (title !== null && title.trim()) {
-                    dispatch({ type: 'update_board', title: title.trim() });
-                    setTimeout(() => void refreshBoards(), 1500);
-                  }
-                }}
-              >
-                Rename board
-              </button>
-            )}
-            <button onClick={() => setOpen('settings')}>Board settings</button>
-            {access.owner && <button onClick={() => setOpen('share')}>Share…</button>}
             <button onClick={() => setOpen('search')}>Search (Ctrl+K)</button>
-            <button onClick={() => setOpen('archive')} data-testid="open-archive">
-              Archive
-            </button>
-            <hr />
-            {access.edit && boardFormat(board) < FORMAT && (
-              <button
-                data-testid="upgrade-board"
-                onClick={async () => {
-                  setOpen(null);
-                  if (!window.confirm(UPGRADE_WARNING)) return;
-                  const r = await upgradeCurrentBoard().catch((e) => ({ ok: false, message: e instanceof Error ? e.message : 'Upgrade failed' }));
-                  toast(r.message);
-                }}
-              >
-                Upgrade this board…
-              </button>
-            )}
-            {access.edit && boardFormat(board) >= FORMAT && (
-              <button
-                data-testid="undo-upgrade"
-                onClick={async () => {
-                  setOpen(null);
-                  if (!window.confirm('Put this board back as it was just before the upgrade? Changes made since then will be lost.')) return;
-                  const r = await undoUpgrade().catch((e) => ({ ok: false, message: e instanceof Error ? e.message : 'Undo failed' }));
-                  toast(r.message);
-                }}
-              >
-                Undo upgrade
-              </button>
-            )}
-            <button onClick={() => (setOpen(null), exportBoard(board))}>Export board</button>
-            <button onClick={() => (setOpen(null), importBoard())}>Import board…</button>
-            {access.owner && (
-              <button
-                className="danger"
-                onClick={async () => {
-                  setOpen(null);
-                  if (!window.confirm(`Delete the board "${board.title || 'Untitled'}" and everything on it? This cannot be undone.`)) return;
-                  try {
-                    await api.deleteBoard(boardId!);
-                    await refreshBoards();
-                    const next = useApp.getState().boards[0];
-                    if (next) await openBoard(next.id);
-                    toast('Board deleted.');
-                  } catch (e) {
-                    toast(`Could not delete the board: ${e instanceof Error ? e.message : ''}`);
-                  }
-                }}
-              >
-                Delete board
-              </button>
-            )}
           </div>
         )}
         {access.edit && !mobile && (
@@ -213,22 +139,61 @@ export function Toolbar({ board, mobile }: { board: BoardData; mobile: boolean }
           </span>
         )}
         <SyncBadge />
-        <button className="tb-user" onClick={() => setOpen(open === 'user' ? null : 'user')} aria-label="Account">
+        <button className="tb-user" onClick={() => setOpen(open === 'user' ? null : 'user')} aria-label="Menu" data-testid="main-menu">
           ☰
         </button>
         {open === 'user' && (
           <div className="menu tb-menu right" onMouseLeave={() => setOpen(null)}>
-            <div className="menu-label">{me?.email}</div>
-            <button
-              onClick={async () => {
-                setOpen(null);
-                if (!window.confirm(`Upgrade all your boards?\n\n${UPGRADE_WARNING}`)) return;
-                const r = await upgradeAllBoards().catch((e) => ({ ok: false, message: e instanceof Error ? e.message : 'Upgrade failed' }));
-                toast(r.message);
-              }}
-            >
-              Upgrade all my boards…
+            <div className="menu-label">This board</div>
+            {access.edit && (
+              <button
+                onClick={() => {
+                  setOpen(null);
+                  const title = window.prompt('Rename board', board.title);
+                  if (title !== null && title.trim()) {
+                    dispatch({ type: 'update_board', title: title.trim() });
+                    setTimeout(() => void refreshBoards(), 1500);
+                  }
+                }}
+              >
+                Rename board
+              </button>
+            )}
+            <button onClick={() => setOpen('settings')}>Board settings</button>
+            {access.edit && board.order.some((id) => board.panels[id].type === 'area') && (
+              <button data-testid="edit-areas" onClick={() => (setOpen(null), useView.getState().setEditAreas(!useView.getState().editAreas))}>
+                {useView.getState().editAreas ? 'Lock areas' : 'Edit areas'}
+              </button>
+            )}
+            {access.owner && <button onClick={() => setOpen('share')}>Share…</button>}
+            <button onClick={() => setOpen('archive')} data-testid="open-archive">
+              Archive
             </button>
+            <hr />
+            <button onClick={() => (setOpen(null), exportBoard(board))}>Export board</button>
+            <button onClick={() => (setOpen(null), importBoard())}>Import board…</button>
+            {access.owner && (
+              <button
+                className="danger"
+                onClick={async () => {
+                  setOpen(null);
+                  if (!window.confirm(`Delete the board "${board.title || 'Untitled'}" and everything on it? This cannot be undone.`)) return;
+                  try {
+                    await api.deleteBoard(boardId!);
+                    await refreshBoards();
+                    const next = useApp.getState().boards[0];
+                    if (next) await openBoard(next.id);
+                    toast('Board deleted.');
+                  } catch (e) {
+                    toast(`Could not delete the board: ${e instanceof Error ? e.message : ''}`);
+                  }
+                }}
+              >
+                Delete board
+              </button>
+            )}
+            <hr />
+            <div className="menu-label menu-email">{me?.email}</div>
             {cryptOpen && (
               <button
                 onClick={() => {

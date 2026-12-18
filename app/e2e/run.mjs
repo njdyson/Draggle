@@ -351,7 +351,7 @@ await test('public boards are view-only for other people', async (newPage) => {
   await addTodo(list, 'Owner item');
   await saved(owner);
   const boardUrl = owner.url();
-  await owner.getByTestId('board-picker').click();
+  await owner.getByTestId('main-menu').click();
   await owner.getByRole('button', { name: 'Board settings' }).click();
   await owner.getByLabel('Anyone with the link can view').check();
   await owner.getByRole('button', { name: 'Done' }).click();
@@ -375,7 +375,7 @@ await test('archive a panel, then restore it from the archive', async (newPage) 
   await page.getByRole('button', { name: 'Archive panel' }).click();
   await saved(page);
   assert.equal(await page.getByText('Keep me safe').count(), 0);
-  await page.getByTestId('board-picker').click();
+  await page.getByTestId('main-menu').click();
   await page.getByTestId('open-archive').click();
   await page.getByRole('button', { name: 'Restore here' }).first().click();
   await page.getByRole('button', { name: 'Close' }).click();
@@ -503,97 +503,114 @@ async function api(page, method, url, body) {
   );
 }
 
-await test('upgrading a board converts every panel, keeps the old app out, and can be undone', async (newPage) => {
+async function pngFile(page, w = 64, h = 48) {
+  const b64 = await page.evaluate(({ w, h }) => {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const g = c.getContext('2d');
+    g.fillStyle = '#c0392b';
+    g.fillRect(0, 0, w, h);
+    return c.toDataURL('image/png').split(',')[1];
+  }, { w, h });
+  return { name: 'test.png', mimeType: 'image/png', buffer: Buffer.from(b64, 'base64') };
+}
+
+await test('an image can be uploaded into an Image panel, and bad uploads are refused', async (newPage) => {
   const page = await newPage();
   await register(page);
-  const L = (left) => ({ left, top: 80, width: 300, height: 260, zIndex: 1 });
-  const items = [
-    { id: 'c1', type: 'checklist', title: 'Jobs', todos: [{ id: 't1', text: 'Done thing', checked: true, date: '13-06-2026', description: '', subtasks: [] }, { id: 't2', text: 'Open thing', checked: false, date: '', description: '', subtasks: [{ id: 's1', text: 'Sub thing', checked: false, dueDate: '', description: '' }] }], layoutDesktop: L(20) },
-    { id: 'l1', type: 'list', title: 'Bullets', listStyle: 'unordered', todos: [{ id: 'b1', text: 'Bullet&nbsp;one', checked: false, subtasks: [] }], layoutDesktop: L(340) },
-    { id: 'p1', type: 'process', title: 'Steps', showNumbers: true, steps: [{ id: 'st1', text: 'First step', description: 'Step detail', time: '09:00' }], layoutDesktop: L(660) },
-    { id: 'n1', type: 'note', title: 'Note', content: '<p>Hello <strong>bold</strong> note</p>', layoutDesktop: L(980) },
-    { id: 'tb', type: 'table', title: 'Table', content: '<tbody><tr><th>Name</th><th>Role</th></tr><tr><td>Ann</td><td>Driver</td></tr></tbody>', layoutDesktop: { ...L(20), top: 400 } },
-    { id: 'sh', type: 'shelf', title: 'Shelf', items: [{ kind: 'note', title: 'Shelved note', note: { id: 'sn', title: 'Shelved note', content: '<p>On the shelf</p>' } }], layoutDesktop: { ...L(340), top: 400 } },
-  ];
-  const created = await api(page, 'POST', '/board.php', { boardTitle: 'Old board', settings: {}, items });
-  const boardId = created.body.boardId;
-  await page.goto(`${APP}?board=${boardId}`);
+  const panel = await addPanel(page, 'Image');
+  const chooser = page.waitForEvent('filechooser');
+  await panel.getByRole('button', { name: /Upload an image/ }).click();
+  await (await chooser).setFiles(await pngFile(page));
+  const img = panel.locator('.image-frame img');
+  await img.waitFor();
+  const src = await img.getAttribute('src');
+  assert.match(src, /^\/upload\.php\?f=[a-f0-9]{32}\.webp$/);
+  assert.ok(await img.evaluate((el) => el.complete && el.naturalWidth === 64), 'uploaded image loads at full size');
   await saved(page);
-  await page.getByText('First step').waitFor();
-  page.on('dialog', (d) => d.accept());
-  await page.getByTestId('board-picker').click();
-  await page.getByTestId('upgrade-board').click();
-  await page.getByText('Board upgraded').waitFor();
+  await page.reload();
   await saved(page);
-  const data = await boardJson(page);
-  const by = Object.fromEntries(data.items.map((p) => [p.id, p]));
-  assert.equal(data.settings.format, 2);
-  assert.deepEqual([by.c1.type, by.c1.style, by.l1.style, by.p1.style], ['list', 'checklist', 'bullets', 'process']);
-  assert.equal(by.c1.todos[0].date, '2026-06-13');
-  assert.equal(by.p1.todos[0].time, '09:00');
-  assert.ok(by.n1.doc && !by.n1.content);
-  assert.equal(by.tb.columns.length, 2);
-  assert.equal(by.sh.items[0].panel.item.doc.type, 'doc');
-  assert.equal(by.c1.layoutDesktop.left, 20, 'positions kept');
-  // Everything still shows.
-  for (const text of ['Done thing', 'Sub thing', 'Bullet one', 'First step', 'Step detail', 'bold', 'Ann', 'Driver', 'Shelved note']) await page.getByText(text, { exact: false }).first().waitFor();
-  assert.equal(await page.locator('.panel-note .note-doc').count(), 1);
-  // The old app cannot overwrite it.
-  const put = await api(page, 'PUT', `/board.php?id=${boardId}`, { boardTitle: 'Old board', settings: {}, items: [] });
-  assert.equal(put.status, 409);
-  // Edit the new note and table, add a List, switch its style.
-  await page.locator('.panel-note .note-doc').click();
-  await page.keyboard.press('End');
-  await page.keyboard.type(' plus more');
-  const cell = page.locator('.data-table.grid td .editable').first();
-  await cell.click();
-  await page.keyboard.press('End');
-  await page.keyboard.type(' Smith');
-  await page.getByRole('button', { name: '+ Panel' }).click();
-  assert.equal(await page.locator('.tb-menu').getByRole('button', { name: 'Checklist', exact: true }).count(), 0);
-  await page.locator('.tb-menu').getByRole('button', { name: 'List', exact: true }).click();
-  const list = page.locator('.panel').last();
-  await addTodo(list, 'New item');
-  await list.getByLabel('Panel menu').click();
-  await page.locator('.menu-styles').getByRole('button', { name: 'Numbers' }).click();
-  await saved(page);
-  const after = await boardJson(page);
-  const a = Object.fromEntries(after.items.map((p) => [p.id, p]));
-  assert.match(JSON.stringify(a.n1.doc), /plus more/);
-  assert.equal(Object.values(a.tb.rows[0].cells)[0], 'Ann Smith');
-  const newList = after.items.find((p) => p.todos?.some((t) => t.text === 'New item'));
-  assert.equal(newList.style, 'numbers');
-  // Undo.
-  await page.getByTestId('board-picker').click();
-  await page.getByTestId('undo-upgrade').click();
-  await page.getByText('Upgrade undone').waitFor();
-  await saved(page);
-  const undone = await boardJson(page);
-  const u = Object.fromEntries(undone.items.map((p) => [p.id, p]));
-  assert.equal(u.c1.type, 'checklist');
-  assert.equal(u.n1.content, '<p>Hello <strong>bold</strong> note</p>');
-  assert.equal(u.p1.steps[0].text, 'First step');
-  assert.ok(!undone.settings.format);
-  await page.getByText('First step').waitFor();
-  await page.getByTestId('board-picker').click();
-  assert.equal(await page.getByTestId('upgrade-board').count(), 1);
+  assert.equal(await page.locator('.image-frame img').getAttribute('src'), src);
+  // The server checks the content and who is asking.
+  const r = await page.evaluate(async () => {
+    const send = async (blob, name, auth) => {
+      const f = new FormData();
+      f.append('file', blob, name);
+      const res = await fetch('/upload.php', { method: 'POST', body: f, headers: auth ? { Authorization: `Bearer ${localStorage.getItem('authToken')}` } : {} });
+      return res.status;
+    };
+    const svg = new Blob(['<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'], { type: 'image/svg+xml' });
+    const fake = new Blob(['<?php echo 1;'], { type: 'image/png' });
+    const served = await fetch(new URL(document.querySelector('.image-frame img').src));
+    return {
+      svg: await send(svg, 'x.svg', true),
+      fake: await send(fake, 'x.png', true),
+      anon: await send(fake, 'x.png', false),
+      bad: (await fetch('/upload.php?f=../config.php')).status,
+      type: served.headers.get('content-type'),
+      nosniff: served.headers.get('x-content-type-options'),
+    };
+  });
+  assert.deepEqual(r, { svg: 415, fake: 415, anon: 401, bad: 404, type: 'image/webp', nosniff: 'nosniff' });
 });
 
-await test('on an upgraded board, a panel restored from the archive is converted', async (newPage) => {
+await test('Area panels sit behind other panels and are locked unless "Edit areas" is on', async (newPage) => {
+  const page = await newPage();
+  await register(page);
+  const list = await addPanel(page, 'List');
+  await addTodo(list, 'On top of the area');
+  await page.getByRole('button', { name: '+ Panel' }).click();
+  await page.locator('.tb-menu').getByRole('button', { name: 'Area', exact: true }).click();
+  // A new area opens for editing.
+  await page.getByText('Editing areas').waitFor();
+  const editing = page.locator('.panel-area');
+  await editing.waitFor();
+  await editing.getByLabel('Panel title').fill('Planning zone');
+  await editing.getByLabel('Panel title').press('Enter');
+  // Move the area so it sits under the list.
+  const lb = await list.boundingBox();
+  const grip = editing.locator('.grip');
+  const gb = await grip.boundingBox();
+  await page.mouse.move(gb.x + gb.width / 2, gb.y + gb.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(lb.x - 20, lb.y - 30, { steps: 8 });
+  await page.mouse.up();
+  await saved(page);
+  await page.getByTestId('lock-areas').click();
+  const area = page.locator('.area');
+  await area.waitFor();
+  await area.getByText('Planning zone').waitFor();
+  assert.equal(await page.locator('.area .grip, .area button').count(), 0, 'a locked area has no grip or buttons');
+  // The list is drawn above the area, and clicks on the area reach the board.
+  const ab = await area.boundingBox();
+  const lb2 = await list.boundingBox();
+  const onList = await page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest('.panel-list, .panel-checklist, .panel'), { x: lb2.x + lb2.width / 2, y: lb2.y + lb2.height / 2 });
+  assert.ok(onList, 'the list is on top of the area');
+  const free = { x: ab.x + ab.width - 15, y: ab.y + ab.height - 15 };
+  const hit = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.className, free);
+  assert.match(String(hit), /world|viewport/);
+  // The area is in the board after a reload, still locked, and the board
+  // right-hand menu can unlock it.
+  await page.reload();
+  await saved(page);
+  await page.locator('.area').getByText('Planning zone').waitFor();
+  await page.getByTestId('main-menu').click();
+  await page.getByTestId('edit-areas').click();
+  await page.locator('.panel-area .grip').waitFor();
+});
+
+await test('an old-style panel restored from the archive is converted', async (newPage) => {
   const page = await newPage();
   await register(page);
   const items = [{ id: 'c9', type: 'checklist', title: 'Old list', todos: [{ id: 'x', text: 'Archived item', checked: false, subtasks: [] }], layoutDesktop: { left: 20, top: 80, width: 300, height: 200, zIndex: 1 } }];
-  const created = await api(page, 'POST', '/board.php', { boardTitle: 'B', settings: {}, items });
+  const created = await api(page, 'POST', '/board.php', { boardTitle: 'B', settings: { format: 2 }, items });
   const boardId = created.body.boardId;
-  // Archive it before the upgrade, so it comes back in the old shape.
+  // An old-shape panel in the archive (archived before the upgrade).
   await api(page, 'POST', `/sync.php?board=${boardId}`, { ops: [{ opId: `arch-${Date.now()}`, type: 'archive_panel', panelId: 'c9' }] });
   await page.goto(`${APP}?board=${boardId}`);
   await saved(page);
-  page.on('dialog', (d) => d.accept());
-  await page.getByTestId('board-picker').click();
-  await page.getByTestId('upgrade-board').click();
-  await page.getByText('Board upgraded').waitFor();
-  await page.getByTestId('board-picker').click();
+  await page.getByTestId('main-menu').click();
   await page.getByTestId('open-archive').click();
   await page.getByRole('button', { name: 'Restore here' }).first().click();
   await page.getByRole('button', { name: 'Close' }).click();
@@ -605,25 +622,6 @@ await test('on an upgraded board, a panel restored from the archive is converted
   const p = data.items.find((x) => x.id === 'c9');
   assert.equal(p.type, 'list');
   assert.equal(p.style, 'checklist');
-});
-
-await test('the first open after the switch-over upgrades every board you own', async (newPage) => {
-  const page = await newPage();
-  await register(page);
-  const old = await api(page, 'POST', '/board.php', { boardTitle: 'Old', settings: {}, items: [{ id: 'p7', type: 'process', title: 'Steps', steps: [{ id: 's', text: 'Only step', time: '1h' }], layoutDesktop: { left: 10, top: 10, width: 300, height: 200, zIndex: 1 } }] });
-  // As if this device had never opened the new app.
-  await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('draggle.upgradedAll.')).forEach((k) => localStorage.removeItem(k)));
-  await page.goto(`${APP}?board=${old.body.boardId}`);
-  await page.getByText(/Upgraded 1 board/).waitFor();
-  await saved(page);
-  await page.getByText('Only step').waitFor();
-  const data = await boardJson(page);
-  assert.equal(data.settings.format, 2);
-  assert.equal(data.items[0].style, 'process');
-  // It only happens once.
-  await page.reload();
-  await saved(page);
-  assert.equal(await page.getByText(/Upgraded \d+ board/).count(), 0);
 });
 
 await test('an encrypted panel is stored as ciphertext and needs the passphrase after a reload', async (newPage) => {

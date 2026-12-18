@@ -49,6 +49,22 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return body as T;
 }
 
+// Sends an image to upload.php and returns its address on the site.
+export async function uploadFile(file: Blob, name: string): Promise<string> {
+  const form = new FormData();
+  form.append('file', file, name);
+  const headers: Record<string, string> = {};
+  const token = getToken();
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+    headers['X-Auth-Token'] = token;
+  }
+  const res = await fetch(API + 'upload.php', { method: 'POST', body: form, headers });
+  const body = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
+  if (!res.ok || !body.url) throw new ApiError(res.status, body.error || `Upload failed (${res.status})`);
+  return body.url;
+}
+
 export type Me = { email: string; userId: string; lastBoardId: string | null };
 
 export const api = {
@@ -98,18 +114,6 @@ export const api = {
   deleteBoard: (id: string) => request<unknown>(`board.php?id=${encodeURIComponent(id)}`, { method: 'DELETE' }),
   loadBoard: (id: string, since?: number) =>
     request<SyncResponse>(`sync.php?board=${encodeURIComponent(id)}${since !== undefined ? `&since=${since}` : ''}`),
-  upgradeBoard: (id: string, baseRev: number, items: Panel[]) =>
-    request<{ rev: number; snapshotId: string }>(`sync.php?board=${encodeURIComponent(id)}&action=upgrade`, {
-      method: 'POST',
-      body: JSON.stringify({ baseRev, items }),
-    }),
-  snapshots: (id: string) =>
-    request<{ snapshots: { id: string; reason: string; rev: number; createdAt: string }[] }>(`sync.php?board=${encodeURIComponent(id)}&action=snapshots`).then((r) => r.snapshots || []),
-  restoreSnapshot: (id: string, snapshotId: string) =>
-    request<{ rev: number; snapshotId: string }>(`sync.php?board=${encodeURIComponent(id)}&action=restore`, {
-      method: 'POST',
-      body: JSON.stringify({ snapshotId }),
-    }),
   sendOps: (id: string, clientId: string, ops: Op[]) =>
     request<PostResponse>(`sync.php?board=${encodeURIComponent(id)}`, {
       method: 'POST',

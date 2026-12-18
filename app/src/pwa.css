@@ -1,0 +1,17 @@
+/* Installed app on iPhone (home screen, standalone). The status bar is
+   translucent, so keep content clear of the notch and the home indicator,
+   and paint a dark strip behind the status bar so its white text stays
+   readable in both themes. Browsers ignore all of this (insets are 0). */
+#root {
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+@media (display-mode: standalone) {
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0 0 auto 0;
+    height: env(safe-area-inset-top);
+    background: #14161b;
+    z-index: 1000;
+  }
+}

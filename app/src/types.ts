@@ -52,6 +52,7 @@ export type Panel = {
   caption?: string;
   hideUrl?: boolean;
   hideCaption?: boolean;
+  fit?: 'cover' | 'contain'; // Area panels: how the image fills the area
   items?: ShelfEntry[];
   // sync metadata
   _rev?: number;
