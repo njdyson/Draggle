@@ -562,12 +562,12 @@ await test('a Video panel plays YouTube links only when asked, and keeps them af
   await register(page);
   const panel = await addPanel(page, 'Video');
   await panel.getByTestId('video-url').fill('https://vimeo.com/123');
-  await panel.getByRole('button', { name: 'Add', exact: true }).click();
+  await panel.getByRole('button', { name: 'Add the video', exact: true }).click();
   await page.getByText('doesn’t look like a YouTube link').waitFor();
   await panel.getByTestId('video-url').fill('https://youtu.be/dQw4w9WgXcQ?t=95');
-  await panel.getByRole('button', { name: 'Add', exact: true }).click();
+  await panel.getByRole('button', { name: 'Add the video', exact: true }).click();
   await panel.getByTestId('video-url').fill('https://www.youtube.com/watch?v=aqz-KE-bpKQ');
-  await panel.getByRole('button', { name: 'Add', exact: true }).click();
+  await panel.getByRole('button', { name: 'Add the video', exact: true }).click();
   // The newest video is shown, as a poster: no player until play is pressed.
   assert.equal(await panel.locator('iframe').count(), 0);
   assert.match(await panel.getByTestId('video-play').getAttribute('style'), /i\.ytimg\.com\/vi\/aqz-KE-bpKQ/);
@@ -1132,6 +1132,26 @@ await test('on a phone, a shelf can be made and an open panel added to it, with 
   await saved(page);
   data = await boardJson(page);
   assert.equal(data.items.filter((p) => p.type === 'note').length, 1, 'undo puts it back');
+});
+
+await test('on a phone, a content-locked panel opens with your password', async (newPage) => {
+  const desk = await newPage();
+  const email = await register(desk);
+  const list = await addPanel(desk, 'List');
+  await addTodo(list, 'Behind the lock');
+  await list.getByRole('button', { name: 'Panel menu' }).click();
+  await desk.getByRole('button', { name: 'Lock content' }).click();
+  await saved(desk);
+  const page = await newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await login(page, email);
+  await page.locator('.mobile-item').first().click();
+  await page.getByPlaceholder('Your password').fill('wrong-password');
+  await page.getByRole('button', { name: 'Unlock' }).click();
+  await page.getByText('Wrong password').waitFor();
+  assert.equal(await page.getByText('Behind the lock').count(), 0);
+  await page.getByPlaceholder('Your password').fill('secret123');
+  await page.getByRole('button', { name: 'Unlock' }).click();
+  await page.getByText('Behind the lock').waitFor();
 });
 
 await browser.close();

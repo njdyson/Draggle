@@ -1,3 +1,4 @@
+import { Icon } from './Icon';
 import type { BoardData, Panel, ShelfEntry } from '../types';
 import { getLayout, maxZ, shelfEntryId, withLayout } from '../board';
 import { forBoard } from '../format2';
@@ -44,7 +45,7 @@ export function takeOffShelf(shelf: Panel, index: number, board: BoardData) {
   });
 }
 
-export function ShelfBody({ panel, board, edit }: { panel: Panel; board: BoardData; edit: boolean }) {
+export function ShelfBody({ panel, board, edit, phone }: { panel: Panel; board: BoardData; edit: boolean; phone?: boolean }) {
   const drag = useView((s) => s.drag);
   const entries = Array.isArray(panel.items) ? panel.items : [];
   const dragging = !!drag && drag.panelId !== panel.id && board.panels[drag.panelId]?.type !== 'shelf';
@@ -55,7 +56,9 @@ export function ShelfBody({ panel, board, edit }: { panel: Panel; board: BoardDa
           Add to shelf
         </div>
       )}
-      {entries.length === 0 && !dragging && <div className="shelf-empty">Drag a panel onto the “Add to shelf” box to keep it here.</div>}
+      {entries.length === 0 && !dragging && (
+        <div className="shelf-empty">{phone ? 'This shelf is empty. Open a panel and tap the shelf button at the top to add it here.' : 'Drag a panel onto the “Add to shelf” box to keep it here.'}</div>
+      )}
       <ul className="shelf-list">
         {entries.map((e, i) => (
           <li key={`${shelfEntryId(e) || 'e'}-${i}`}>
@@ -63,17 +66,18 @@ export function ShelfBody({ panel, board, edit }: { panel: Panel; board: BoardDa
             <span className="shelf-title">{entryTitle(e)}</span>
             {edit && (
               <span className="row-actions always">
-                <button title="Put on the board" onClick={() => takeOffShelf(panel, i, board)}>
-                  ↗
+                <button title="Put on the board" aria-label="Put on the board" onClick={() => takeOffShelf(panel, i, board)}>
+                  <Icon name="boardOut" className="ico" />
                 </button>
                 <button
                   title="Delete from shelf"
+                  aria-label="Delete from shelf"
                   onClick={() => {
                     if (!window.confirm(`Delete "${entryTitle(e)}" from the shelf?`)) return;
                     dispatch({ type: 'update_content', panelId: panel.id, baseRev: 0, fields: { items: entries.filter((_, j) => j !== i) } });
                   }}
                 >
-                  ×
+                  <Icon name="close" className="ico" />
                 </button>
               </span>
             )}

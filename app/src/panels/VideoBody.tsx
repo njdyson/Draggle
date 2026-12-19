@@ -4,6 +4,7 @@ import type { BodyProps } from './bodies';
 import { Editable } from '../ui/Editable';
 import { newId } from '../board';
 import { toast } from '../ui/Notices';
+import { Icon } from '../ui/Icon';
 import { embedUrl, fetchTitle, parseYouTube, thumbnailUrl, watchUrl } from '../youtube';
 
 // A Video panel: one or more YouTube videos, one shown at a time, with notes.
@@ -59,14 +60,17 @@ export default function VideoBody({ panel, edit, update }: BodyProps) {
           }}
         >
           <input placeholder="Paste a YouTube link" value={draft} onChange={(e) => setDraft(e.target.value)} data-testid="video-url" />
-          <button type="submit" disabled={!draft.trim()}>
-            Add
+          <button type="submit" className="icon-btn" disabled={!draft.trim()} title="Add the video" aria-label="Add the video">
+            <Icon name="plus" />
           </button>
         </form>
       )}
       <div className="video-frame">
         {!current ? (
-          <div className="video-empty">{edit ? 'Paste a YouTube link above to add a video' : 'No video yet'}</div>
+          <div className="video-empty">
+            <Icon name="video" className="pick-icon" />
+            <span>{edit ? 'Paste a YouTube link to add a video' : 'No video yet'}</span>
+          </div>
         ) : !ref ? (
           <div className="video-empty">This video link can’t be played</div>
         ) : playing ? (
@@ -118,19 +122,19 @@ export default function VideoBody({ panel, edit, update }: BodyProps) {
                     {label(v, i)}
                   </button>
                   <span className="row-actions">
-                    <a href={v.url} target="_blank" rel="noopener noreferrer" title="Open on YouTube">
-                      ↗
+                    <a href={v.url} target="_blank" rel="noopener noreferrer" title="Open on YouTube" aria-label="Open on YouTube">
+                      <Icon name="external" className="ico" />
                     </a>
                     {edit && (
                       <>
-                        <button title="Rename" onClick={() => setRenaming(v.id)}>
-                          ✎
+                        <button title="Rename" aria-label="Rename" onClick={() => setRenaming(v.id)}>
+                          <Icon name="edit" className="ico" />
                         </button>
-                        <button title="Move up" disabled={i === 0} onClick={() => set(videos.map((x, j) => (j === i - 1 ? v : j === i ? videos[i - 1] : x)))}>
-                          ↑
+                        <button title="Move up" aria-label="Move up" disabled={i === 0} onClick={() => set(videos.map((x, j) => (j === i - 1 ? v : j === i ? videos[i - 1] : x)))}>
+                          <Icon name="up" className="ico" />
                         </button>
-                        <button title="Remove video" onClick={() => set(videos.filter((x) => x.id !== v.id))}>
-                          ×
+                        <button title="Remove video" aria-label="Remove video" onClick={() => set(videos.filter((x) => x.id !== v.id))}>
+                          <Icon name="close" className="ico" />
                         </button>
                       </>
                     )}

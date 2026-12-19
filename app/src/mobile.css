@@ -633,3 +633,231 @@ body:has(.app.narrow) {
   font-size: 17px;
   text-align: left;
 }
+
+/* Image panel on phones: the photo (or a big "Choose a photo" button)
+   first, then the link row. AI lives in the top bar only. */
+.app.narrow .mobile-panel .image-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: auto;
+}
+.app.narrow .mobile-panel .image-frame {
+  order: -1;
+}
+.app.narrow .mobile-panel .image-ai {
+  display: none;
+}
+.app.narrow .mobile-panel .image-pick {
+  min-height: 200px;
+  border-radius: 14px;
+  font-size: 17px;
+  color: var(--m-muted);
+}
+.app.narrow .mobile-panel .image-pick .pick-icon {
+  width: 40px;
+  height: 40px;
+  color: var(--m-teal-text);
+  opacity: 1;
+}
+.app.narrow .mobile-panel .image-pick .pick-desktop {
+  display: none;
+}
+.app.narrow .mobile-panel .image-pick .pick-phone {
+  display: inline;
+}
+.app.narrow .mobile-panel .image-url {
+  gap: 8px;
+}
+.app.narrow .mobile-panel .image-url input {
+  height: 44px;
+  border-radius: 12px;
+  background: var(--m-field);
+  border: 0;
+  padding: 0 14px;
+}
+.app.narrow .mobile-panel .image-url .icon-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 22px;
+  background: var(--m-field);
+  color: var(--m-text);
+}
+.app.narrow .mobile-panel .image-url .icon-btn .m-svg {
+  width: 20px;
+  height: 20px;
+}
+.app.narrow .mobile-panel .image-frame img {
+  border-radius: 12px;
+}
+
+/* The board's own background colour must not show around the phone layout
+   (below the home indicator, behind the status bar). */
+body:has(.app.narrow) {
+  background-color: var(--m-bg) !important;
+  background-image: none !important;
+}
+
+/* Phones: links, videos and shelves are short lists, so their row buttons
+   stay in view (a tap on the row itself opens the link or plays the video). */
+.app.narrow .mobile-panel .link-list .row-actions,
+.app.narrow .mobile-panel .video-list .row-actions,
+.app.narrow .mobile-panel .shelf-list .row-actions {
+  display: inline-flex;
+  opacity: 1;
+  pointer-events: auto;
+  gap: 4px;
+}
+.app.narrow .mobile-panel .row-actions {
+  position: static;
+  margin-left: auto;
+  padding: 0;
+  background: none;
+  border: 0;
+  box-shadow: none;
+}
+.app.narrow .mobile-panel .row-actions button,
+.app.narrow .mobile-panel .row-actions a {
+  width: 40px;
+  height: 40px;
+  border-radius: 20px;
+  color: var(--m-muted);
+}
+.app.narrow .mobile-panel .row-actions .ico {
+  width: 18px;
+  height: 18px;
+}
+.app.narrow .mobile-panel .link-row,
+.app.narrow .mobile-panel .video-list li,
+.app.narrow .mobile-panel .shelf-list li {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  gap: 8px;
+}
+.app.narrow .mobile-panel .link-row a {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app.narrow .mobile-panel .video-list {
+  max-height: none;
+}
+.app.narrow .mobile-panel .video-list li {
+  border-radius: 10px;
+  padding-left: 4px;
+}
+.app.narrow .mobile-panel .video-pick {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 6px;
+}
+.app.narrow .mobile-panel .add-button {
+  min-height: 44px;
+  padding: 0 4px;
+  font-size: 16px;
+}
+.app.narrow .mobile-panel .add-button .ico {
+  width: 18px;
+  height: 18px;
+}
+
+/* Phones: a table's delete buttons show for the cell you tap into */
+.app.narrow .mobile-panel th:focus-within > .cell-remove,
+.app.narrow .mobile-panel tr:focus-within .row-remove {
+  opacity: 1;
+}
+.app.narrow .mobile-panel .cell-remove {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  top: -4px;
+  right: -4px;
+}
+.app.narrow .mobile-panel .cell-remove .ico {
+  width: 14px;
+  height: 14px;
+}
+
+/* Phones: link field and tool rows with 44 px buttons, like the Image panel */
+.app.narrow .mobile-panel .video-add,
+.app.narrow .mobile-panel .table-tools {
+  gap: 8px;
+}
+.app.narrow .mobile-panel .video-add input,
+.app.narrow .m-sheet .link-form input:not([type='checkbox']) {
+  height: 44px;
+  border-radius: 12px;
+  background: var(--m-field);
+  border: 0;
+  padding: 0 14px;
+  font-size: 16px;
+}
+.app.narrow .mobile-panel .video-add .icon-btn,
+.app.narrow .mobile-panel .table-tools .icon-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 22px;
+  background: var(--m-field);
+  color: var(--m-text);
+}
+.app.narrow .mobile-panel .video-add .icon-btn .m-svg,
+.app.narrow .mobile-panel .table-tools .icon-btn .m-svg {
+  width: 20px;
+  height: 20px;
+}
+.app.narrow .mobile-panel .video-empty .pick-icon {
+  width: 40px;
+  height: 40px;
+}
+.app.narrow .m-sheet .link-form {
+  gap: 10px;
+  padding: 0 6px 6px;
+}
+.app.narrow .m-sheet .link-form label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+}
+.app.narrow .m-sheet .link-form-actions button {
+  flex: 1;
+  min-height: 44px;
+  border-radius: 12px;
+}
+
+/* Phones: the note toolbar has bigger buttons and stays pinned at the top
+   of the screen while you scroll and type. */
+.app.narrow .mobile-panel .note-tools {
+  position: sticky;
+  top: -12px;
+  z-index: 5;
+  width: auto;
+  margin: 0 0 10px;
+  padding: 4px;
+  border-radius: 12px;
+  border: 0;
+  background: var(--m-field);
+  box-shadow: 0 -12px 0 var(--m-bg);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.app.narrow .mobile-panel .note-tools button {
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+}
+.app.narrow .mobile-panel .note-tools .ico {
+  width: 20px;
+  height: 20px;
+}
+
+.app.narrow .m-sheet .link-form-actions button.primary {
+  background: var(--m-teal);
+  color: #0b1b1a;
+  font-weight: 600;
+}

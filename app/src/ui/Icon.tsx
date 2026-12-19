@@ -1,6 +1,6 @@
 // Flat line icons, one stroke colour (currentColor).
 
-export type IconName = 'list' | 'note' | 'shelf' | 'table' | 'links' | 'image' | 'video' | 'qna' | 'area' | 'widget' | 'search' | 'plus' | 'chevron' | 'back' | 'user' | 'down' | 'more' | 'calendar' | 'lock' | 'key';
+export type IconName = 'list' | 'note' | 'shelf' | 'table' | 'links' | 'image' | 'video' | 'qna' | 'area' | 'widget' | 'search' | 'plus' | 'chevron' | 'back' | 'user' | 'down' | 'more' | 'calendar' | 'lock' | 'key' | 'upload' | 'go' | 'sparkle' | 'close' | 'edit' | 'up' | 'external' | 'bold' | 'italic' | 'underline' | 'bullets' | 'numbers' | 'heading' | 'rowAdd' | 'colAdd' | 'boardOut';
 
 const PATHS: Record<IconName, string> = {
   list: 'm4 7 2 2 3-3M4 15l2 2 3-3M13 8h7M13 16h7',
@@ -22,6 +22,22 @@ const PATHS: Record<IconName, string> = {
   more: 'M5 12h.01M12 12h.01M19 12h.01',
   calendar: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4',
   lock: 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3',
+  upload: 'M12 15V4M7 9l5-5 5 5M4 15v5h16v-5',
+  go: 'M5 12h14M13 6l6 6-6 6',
+  sparkle: 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM19 16v4M17 18h4',
+  close: 'M6 6l12 12M18 6 6 18',
+  edit: 'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4',
+  up: 'M12 19V5M6 11l6-6 6 6',
+  external: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
+  bold: 'M7 4h6a4 4 0 0 1 0 8H7zM7 12h7a4 4 0 0 1 0 8H7z',
+  italic: 'M10 4h8M6 20h8M14 4l-4 16',
+  underline: 'M7 4v7a5 5 0 0 0 10 0V4M5 20h14',
+  bullets: 'M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01',
+  numbers: 'M10 6h10M10 12h10M10 18h10M4 5l1.5-1V9M3.5 14.5a1.5 1.5 0 1 1 2.5 1.2L3.5 19H6',
+  heading: 'M6 4v16M18 4v16M6 12h12',
+  rowAdd: 'M3 4h18v7H3zM12 15v6M9 18h6',
+  colAdd: 'M3 3h8v18H3zM18 9v6M15 12h6',
+  boardOut: 'M4 10h16v10H4zM12 3v9M8.5 6.5 12 3l3.5 3.5',
   key: 'M8 14a4 4 0 1 1 0-8 4 4 0 0 1 0 8zM11 11l9 0M17 11v3M20 11v2',
 };
 

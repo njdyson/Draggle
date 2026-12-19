@@ -16,6 +16,7 @@ import { dispatch, useApp } from '../store';
 import { isEncrypted } from '../crypto';
 import { toast } from '../ui/Notices';
 import { Icon } from '../ui/Icon';
+import { Sheet, useOnPhone } from '../ui/Sheet';
 
 export type BodyProps = {
   panel: Panel;
@@ -88,7 +89,7 @@ function DueDate({ value, done, edit, onChange, startOpen, onClose }: { value: s
             onChange('');
           }}
         >
-          ×
+          <Icon name="close" className="ico" />
         </button>
       )}
     </span>
@@ -191,7 +192,7 @@ export function ListBody({ panel, edit, update }: BodyProps) {
                 <span className="row-actions">
                   {!process && (
                     <button title="Add subitem" onClick={() => patch(t.id, { subtasks: [...subs(t), { id: newId('subtask'), text: '', checked: false, ...(v2 ? { date: '' } : { dueDate: '' }) }] })}>
-                      +
+                      <Icon name="plus" className="ico" />
                     </button>
                   )}
                   {!t.date && (
@@ -200,7 +201,7 @@ export function ListBody({ panel, edit, update }: BodyProps) {
                     </button>
                   )}
                   <button title="Delete" onClick={() => setTodos(todos.filter((x) => x.id !== t.id))}>
-                    ×
+                    <Icon name="close" className="ico" />
                   </button>
                 </span>
               )}
@@ -220,7 +221,7 @@ export function ListBody({ panel, edit, update }: BodyProps) {
                     {edit && (
                       <span className="row-actions">
                         <button title="Delete subitem" onClick={() => patch(t.id, { subtasks: subs(t).filter((x) => x.id !== s.id) })}>
-                          ×
+                          <Icon name="close" className="ico" />
                         </button>
                       </span>
                     )}
@@ -267,26 +268,27 @@ export function NoteBody({ panel, edit, update }: BodyProps) {
     <div className="note-body">
       {edit && (
         <div className="note-tools" onMouseDown={(e) => e.preventDefault()}>
-          <button title="Bold" onClick={() => exec('bold')}>
-            <b>B</b>
+          <button title="Bold" aria-label="Bold" onClick={() => exec('bold')}>
+            <Icon name="bold" className="ico" />
           </button>
-          <button title="Italic" onClick={() => exec('italic')}>
-            <i>I</i>
+          <button title="Italic" aria-label="Italic" onClick={() => exec('italic')}>
+            <Icon name="italic" className="ico" />
           </button>
-          <button title="Underline" onClick={() => exec('underline')}>
-            <u>U</u>
+          <button title="Underline" aria-label="Underline" onClick={() => exec('underline')}>
+            <Icon name="underline" className="ico" />
           </button>
-          <button title="Bulleted list" onClick={() => exec('insertUnorderedList')}>
-            •
+          <button title="Bulleted list" aria-label="Bulleted list" onClick={() => exec('insertUnorderedList')}>
+            <Icon name="bullets" className="ico" />
           </button>
-          <button title="Numbered list" onClick={() => exec('insertOrderedList')}>
-            1.
+          <button title="Numbered list" aria-label="Numbered list" onClick={() => exec('insertOrderedList')}>
+            <Icon name="numbers" className="ico" />
           </button>
-          <button title="Heading" onClick={() => exec('formatBlock', 'h3')}>
-            H
+          <button title="Heading" aria-label="Heading" onClick={() => exec('formatBlock', 'h3')}>
+            <Icon name="heading" className="ico" />
           </button>
           <button
             title="Link"
+            aria-label="Link"
             onClick={() => {
               const url = safeUrl(window.prompt('Link address') || '');
               if (url) exec('createLink', url);
@@ -346,8 +348,12 @@ export function TableBody({ panel, edit, update }: BodyProps) {
       </div>
       {edit && (
         <div className="table-tools">
-          <button onClick={addRow}>+ Row</button>
-          <button onClick={addCol}>+ Column</button>
+          <button className="icon-btn" onClick={addRow} title="Add a row" aria-label="Add a row">
+            <Icon name="rowAdd" />
+          </button>
+          <button className="icon-btn" onClick={addCol} title="Add a column" aria-label="Add a column">
+            <Icon name="colAdd" />
+          </button>
           <button onClick={removeRow}>− Row</button>
           <button onClick={removeCol}>− Column</button>
         </div>
@@ -411,11 +417,11 @@ export function ProcessBody({ panel, edit, update }: BodyProps) {
                 <span className="row-actions">
                   {i > 0 && (
                     <button title="Move up" onClick={() => set(swap(steps, i, i - 1))}>
-                      ↑
+                      <Icon name="up" className="ico" />
                     </button>
                   )}
                   <button title="Delete step" onClick={() => set(steps.filter((x) => x.id !== s.id))}>
-                    ×
+                    <Icon name="close" className="ico" />
                   </button>
                 </span>
               )}
@@ -426,7 +432,7 @@ export function ProcessBody({ panel, edit, update }: BodyProps) {
       </ol>
       {edit && (
         <button className="add-button" onClick={() => set([...steps, { id: newId('step'), text: '', description: '', time: '' }])}>
-          + Add step
+          <Icon name="plus" className="ico" /> Add step
         </button>
       )}
     </div>
@@ -450,14 +456,14 @@ export function QnaBody({ panel, edit, update }: BodyProps) {
         {qa.map((q) => (
           <li key={q.id}>
             <div className="qa-q">
-              <button className="qa-toggle" onClick={() => setOpen({ ...open, [q.id]: !open[q.id] })}>
-                {open[q.id] ? '▾' : '▸'}
+              <button className="qa-toggle" onClick={() => setOpen({ ...open, [q.id]: !open[q.id] })} aria-label={open[q.id] ? 'Hide the answer' : 'Show the answer'} aria-expanded={!!open[q.id]}>
+                <Icon name={open[q.id] ? 'down' : 'chevron'} className="ico" />
               </button>
               <Editable as="span" plain singleLine value={q.question} disabled={!edit} placeholder="Question" onCommit={(v) => patch(q.id, { question: v })} />
               {edit && (
                 <span className="row-actions">
                   <button title="Delete" onClick={() => set(qa.filter((x) => x.id !== q.id))}>
-                    ×
+                    <Icon name="close" className="ico" />
                   </button>
                 </span>
               )}
@@ -477,7 +483,7 @@ export function QnaBody({ panel, edit, update }: BodyProps) {
             setOpen({ ...open, [id]: true });
           }}
         >
-          + Add question
+          <Icon name="plus" className="ico" /> Add question
         </button>
       )}
     </div>
@@ -487,22 +493,38 @@ export function QnaBody({ panel, edit, update }: BodyProps) {
 export function LinksBody({ panel, edit, update }: BodyProps) {
   const links: LinkItem[] = Array.isArray(panel.links) ? panel.links : [];
   const [editing, setEditing] = useState<string | null>(null);
+  // A new link is only saved once its form is saved, so Cancel leaves nothing behind.
+  const [adding, setAdding] = useState<LinkItem | null>(null);
+  const phone = useOnPhone(panel.id);
   const set = (next: LinkItem[]) => update({ links: next });
   const patch = (id: string, f: Partial<LinkItem>) => set(links.map((l) => (l.id === id ? { ...l, ...f } : l)));
+  const startAdd = () => {
+    setEditing(null);
+    setAdding({ id: newId('link'), title: '', url: '', newTab: true });
+  };
+  const formFor = (l: LinkItem, isNew: boolean) => (
+    <LinkForm
+      link={l}
+      onSave={(f) => {
+        if (isNew) set([...links, { ...l, ...f }]);
+        else patch(l.id, f);
+        setEditing(null);
+        setAdding(null);
+      }}
+      onCancel={() => {
+        setEditing(null);
+        setAdding(null);
+      }}
+    />
+  );
+  const editingLink = links.find((l) => l.id === editing);
   return (
     <div className="links-body">
       <ol className="link-list">
         {links.map((l) => (
           <li key={l.id}>
-            {editing === l.id ? (
-              <LinkForm
-                link={l}
-                onSave={(f) => {
-                  patch(l.id, f);
-                  setEditing(null);
-                }}
-                onCancel={() => setEditing(null)}
-              />
+            {editing === l.id && !phone ? (
+              formFor(l, false)
             ) : (
               <div className="link-row">
                 <a href={safeUrl(l.url) || undefined} target={l.newTab ? '_blank' : undefined} rel="noopener noreferrer">
@@ -510,11 +532,11 @@ export function LinksBody({ panel, edit, update }: BodyProps) {
                 </a>
                 {edit && (
                   <span className="row-actions">
-                    <button title="Edit link" onClick={() => setEditing(l.id)}>
-                      ✎
+                    <button title="Edit link" aria-label="Edit link" onClick={() => setEditing(l.id)}>
+                      <Icon name="edit" className="ico" />
                     </button>
-                    <button title="Delete link" onClick={() => set(links.filter((x) => x.id !== l.id))}>
-                      ×
+                    <button title="Delete link" aria-label="Delete link" onClick={() => set(links.filter((x) => x.id !== l.id))}>
+                      <Icon name="close" className="ico" />
                     </button>
                   </span>
                 )}
@@ -522,18 +544,17 @@ export function LinksBody({ panel, edit, update }: BodyProps) {
             )}
           </li>
         ))}
+        {adding && !phone && <li>{formFor(adding, true)}</li>}
       </ol>
-      {edit && (
-        <button
-          className="add-button"
-          onClick={() => {
-            const id = newId('link');
-            set([...links, { id, title: '', url: '', newTab: true }]);
-            setEditing(id);
-          }}
-        >
-          + Add link
+      {edit && !(adding && !phone) && (
+        <button className="add-button" onClick={startAdd}>
+          <Icon name="plus" className="ico" /> Add link
         </button>
+      )}
+      {phone && (adding || editingLink) && (
+        <Sheet title={adding ? 'Add link' : 'Edit link'} onClose={() => (setAdding(null), setEditing(null))}>
+          {formFor((adding || editingLink)!, !!adding)}
+        </Sheet>
       )}
     </div>
   );
@@ -556,8 +577,10 @@ function LinkForm({ link, onSave, onCancel }: { link: LinkItem; onSave: (f: Part
       <label>
         <input type="checkbox" checked={newTab} onChange={(e) => setNewTab(e.target.checked)} /> Open in new tab
       </label>
-      <span>
-        <button type="submit">Save</button>
+      <span className="link-form-actions">
+        <button type="submit" className="primary">
+          Save
+        </button>
         <button type="button" onClick={onCancel}>
           Cancel
         </button>
@@ -615,14 +638,16 @@ export function ImageBody({ panel, edit, update }: BodyProps) {
             update({ url: safeUrl(url) });
           }}
         >
-          <input placeholder="Paste image URL" value={url} onChange={(e) => setUrl(e.target.value)} />
-          <button type="submit">Load</button>
-          <button type="button" className="image-upload" onClick={() => void choose()} disabled={busy}>
-            {busy ? 'Uploading…' : 'Upload'}
+          <input placeholder="Paste image link" aria-label="Image link" value={url} onChange={(e) => setUrl(e.target.value)} />
+          <button type="submit" className="icon-btn" title="Load the link" aria-label="Load the link">
+            <Icon name="go" />
+          </button>
+          <button type="button" className="icon-btn image-upload" onClick={() => void choose()} disabled={busy} title="Upload a file" aria-label="Upload a file">
+            <Icon name="upload" />
           </button>
           {aiOn && (
-            <button type="button" className="image-ai" onClick={() => openAiGenerate(panel.id)} title="Generate an image with AI" data-testid="image-ai">
-              ✨ AI
+            <button type="button" className="icon-btn image-ai" onClick={() => openAiGenerate(panel.id)} title="Generate an image with AI" aria-label="Generate an image with AI" data-testid="image-ai">
+              <Icon name="sparkle" />
             </button>
           )}
         </form>
@@ -631,8 +656,16 @@ export function ImageBody({ panel, edit, update }: BodyProps) {
         {src ? (
           <img src={src} alt={panel.title || 'Image'} draggable={false} />
         ) : edit ? (
-          <button className="image-empty image-pick" onClick={() => void choose()} disabled={busy}>
-            {busy ? 'Uploading…' : 'Upload an image, or drop or paste one here'}
+          <button className="image-empty image-pick" onClick={() => void choose()} disabled={busy} aria-label="Upload an image">
+            <Icon name="image" className="pick-icon" />
+            {busy ? (
+              'Uploading…'
+            ) : (
+              <>
+                <span className="pick-desktop">Upload an image, or drop or paste one here</span>
+                <span className="pick-phone">Choose a photo</span>
+              </>
+            )}
           </button>
         ) : (
           <div className="image-empty">No image yet</div>

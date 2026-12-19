@@ -2063,3 +2063,122 @@ body:has(.panel.dragging) .widget-frame iframe {
   white-space: pre;
   tab-size: 2;
 }
+
+/* Image panel: icon buttons and an empty state with an icon */
+.image-url .icon-btn {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+.image-url .icon-btn:hover {
+  color: var(--text);
+}
+.image-url .icon-btn .m-svg {
+  width: 18px;
+  height: 18px;
+}
+.image-pick {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.image-pick .pick-icon {
+  width: 28px;
+  height: 28px;
+  opacity: 0.8;
+}
+.image-pick .pick-phone {
+  display: none;
+}
+
+/* Panel tidy-up: drawn icons instead of typed symbols, icon tool buttons */
+.add-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.note-tools button {
+  display: grid;
+  place-items: center;
+}
+.note-tools .ico {
+  width: 16px;
+  height: 16px;
+}
+.table-tools .icon-btn,
+.video-add .icon-btn {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+.table-tools .icon-btn:hover,
+.video-add .icon-btn:hover {
+  color: var(--text);
+}
+.table-tools .icon-btn .m-svg,
+.video-add .icon-btn .m-svg {
+  width: 18px;
+  height: 18px;
+}
+.row-actions button,
+.row-actions a {
+  display: inline-grid;
+  place-items: center;
+}
+.cell-remove .ico {
+  width: 11px;
+  height: 11px;
+}
+.qa-toggle {
+  display: inline-grid;
+  place-items: center;
+  color: var(--muted);
+}
+.video-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-align: center;
+}
+.video-empty .pick-icon {
+  width: 28px;
+  height: 28px;
+  opacity: 0.8;
+}
+.link-form-actions {
+  display: flex;
+  gap: 6px;
+}
+.m-ai {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.m-ai .m-svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* Touch screens have no hover: keep row buttons for short lists in view,
+   and show a table's delete buttons for the cell being edited. */
+@media (hover: none) {
+  .link-list .row-actions,
+  .video-list .row-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  th:focus-within > .cell-remove,
+  tr:focus-within .row-remove {
+    opacity: 1;
+  }
+}

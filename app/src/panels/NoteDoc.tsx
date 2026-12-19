@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
 import type { JSONContent } from '@tiptap/core';
 import { NOTE_EXTENSIONS } from '../format2';
 import { safeUrl } from '../html';
 import type { BodyProps } from './bodies';
-import { Icon } from '../ui/Icon';
+import { Icon, type IconName } from '../ui/Icon';
 import { useAi } from '../ai';
 import { useApp } from '../store';
 import { NoteAiDialog, type NoteRange } from '../ui/AiNote';
@@ -89,22 +89,22 @@ export default function NoteDocBody({ panel, edit, update }: BodyProps) {
 
   if (!editor) return null;
   const chain = () => editor.chain().focus();
-  const tool = (label: ReactNode, title: string, active: boolean | undefined, run: () => void) => (
-    <button title={title} className={active ? 'active' : ''} onClick={run}>
-      {label}
+  const tool = (icon: IconName, title: string, active: boolean | undefined, run: () => void) => (
+    <button title={title} aria-label={title} aria-pressed={active === undefined ? undefined : !!active} className={active ? 'active' : ''} onClick={run}>
+      <Icon name={icon} className="ico" />
     </button>
   );
   return (
     <div className="note-body">
       {edit && (
         <div className="note-tools" onMouseDown={(e) => e.preventDefault()}>
-          {tool('B', 'Bold', state?.bold, () => chain().toggleBold().run())}
-          {tool('I', 'Italic', state?.italic, () => chain().toggleItalic().run())}
-          {tool('U', 'Underline', state?.underline, () => chain().toggleUnderline().run())}
-          {tool('•', 'Bulleted list', state?.bullets, () => chain().toggleBulletList().run())}
-          {tool('1.', 'Numbered list', state?.numbers, () => chain().toggleOrderedList().run())}
-          {tool('H', 'Heading', state?.heading, () => chain().toggleHeading({ level: 3 }).run())}
-          {tool(<Icon name="links" className="ico" />, 'Link', state?.link, () => {
+          {tool('bold', 'Bold', state?.bold, () => chain().toggleBold().run())}
+          {tool('italic', 'Italic', state?.italic, () => chain().toggleItalic().run())}
+          {tool('underline', 'Underline', state?.underline, () => chain().toggleUnderline().run())}
+          {tool('bullets', 'Bulleted list', state?.bullets, () => chain().toggleBulletList().run())}
+          {tool('numbers', 'Numbered list', state?.numbers, () => chain().toggleOrderedList().run())}
+          {tool('heading', 'Heading', state?.heading, () => chain().toggleHeading({ level: 3 }).run())}
+          {tool('links', 'Link', state?.link, () => {
             if (editor.isActive('link')) {
               chain().unsetLink().run();
               return;
@@ -114,7 +114,7 @@ export default function NoteDocBody({ panel, edit, update }: BodyProps) {
           })}
           {aiOn &&
             board &&
-            tool('✨', 'AI: continue from the cursor, or rewrite the selected text', false, () => {
+            tool('sparkle', 'AI: continue from the cursor, or rewrite the selected text', undefined, () => {
               const { from, to } = editor.state.selection;
               setAiRange({ from, to });
             })}
