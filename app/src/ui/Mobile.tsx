@@ -1,5 +1,5 @@
-import { useMemo, useState, type ReactNode } from 'react';
-import { create } from 'zustand';
+import { useMemo, useState } from 'react';
+import { Sheet, useMobile } from './Sheet';
 import type { BoardData, Panel, Todo } from '../types';
 import { getLayout, shelfEntryId, stripMeta } from '../board';
 import { dispatch, useApp } from '../store';
@@ -8,7 +8,7 @@ import { LockedOverlay, unlocked } from './PanelFrame';
 import { bodyFor, PANEL_TYPES, PANEL_TYPES_V2, panelTypesFor, listStyleOf } from '../panels/bodies';
 import { docText, isoDate } from '../format2';
 import { SyncBadge } from './Toolbar';
-import { takeOffShelf } from './Shelf';
+import { ShelfBody } from './Shelf';
 import { toPlain } from '../html';
 import { addPanelAt } from './Canvas';
 import { isEncrypted } from '../crypto';
@@ -17,17 +17,10 @@ import { Icon, type IconName } from './Icon';
 import { openAiGenerate } from './AiDialogs';
 import { aiTargetOf, useAi } from '../ai';
 
-export { Icon };
+export { Icon, Sheet, useMobile };
 
 // Phones and narrow windows: the board as a list of cards (in reading
 // order), each opening full screen. Same data and editors as the canvas.
-
-// Which panel is open full screen. The app hides the board toolbar while
-// one is open, so it lives outside this component.
-export const useMobile = create<{ openId: string | null; setOpenId: (id: string | null) => void }>((set) => ({
-  openId: null,
-  setOpenId: (openId) => set({ openId }),
-}));
 
 export function MobileList({ board, edit }: { board: BoardData; edit: boolean }) {
   const { openId, setOpenId } = useMobile();
@@ -92,20 +85,6 @@ export function MobileList({ board, edit }: { board: BoardData; edit: boolean })
         </Sheet>
       )}
     </div>
-  );
-}
-
-// A sheet that slides up from the bottom, over a dimmed page.
-export function Sheet({ title, onClose, children }: { title?: string; onClose: () => void; children: ReactNode }) {
-  return (
-    <>
-      <div className="m-sheet-backdrop" onClick={onClose} />
-      <div className="m-sheet" role="dialog" aria-label={title}>
-        <div className="m-sheet-handle" />
-        {title && <h2>{title}</h2>}
-        {children}
-      </div>
-    </>
   );
 }
 
@@ -220,8 +199,9 @@ function MobilePanel({ panel, board, edit, onBack }: { panel: Panel; board: Boar
           <span>{board.title || 'Board'}</span>
         </button>
         {aiOn && edit && view && !panel.contentLocked && aiTargetOf(view) && (
-          <button className="m-ai" onClick={() => openAiGenerate(panel.id)} aria-label="Write with AI">
-            ✨ AI
+          <button className="m-ai" onClick={() => openAiGenerate(panel.id)} aria-label="Write with AI" title="Write with AI">
+            <Icon name="sparkle" />
+            <span>AI</span>
           </button>
         )}
         <SyncBadge />
@@ -286,19 +266,7 @@ function MobilePanel({ panel, board, edit, onBack }: { panel: Panel; board: Boar
               }}
             />
           ) : panel.type === 'shelf' ? (
-            <ul className="shelf-list">
-              {(panel.items || []).map((e, i) => (
-                <li key={i}>
-                  <span className="shelf-title">{e.title || e.panel?.title || 'Panel'}</span>
-                  {edit && (
-                    <button className="add-button" onClick={() => takeOffShelf(panel, i, board)}>
-                      Put on board
-                    </button>
-                  )}
-                </li>
-              ))}
-              {!(panel.items || []).length && <li className="m-empty">This shelf is empty.</li>}
-            </ul>
+            <ShelfBody panel={panel} board={board} edit={edit} phone />
           ) : Body ? (
             <Body panel={view} edit={edit} update={update} />
           ) : null}

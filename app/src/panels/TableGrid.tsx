@@ -2,6 +2,7 @@ import type { Column, Row } from '../format2';
 import { newId } from '../board';
 import { Editable } from '../ui/Editable';
 import type { BodyProps } from './bodies';
+import { Icon } from '../ui/Icon';
 
 // A format 2 table: columns (with names) and rows of plain-text cells.
 // Column and row changes are separate fields, so two people editing
@@ -51,8 +52,8 @@ export default function TableGridBody({ panel, edit, update }: BodyProps) {
                       onCommit={(v) => update({ columns: columns.map((x) => (x.id === c.id ? { ...x, name: v } : x)) })}
                     />
                     {edit && columns.length > 1 && (
-                      <button className="cell-remove" title="Delete column" onClick={() => removeColumn(c.id)}>
-                        ×
+                      <button className="cell-remove" title="Delete column" aria-label="Delete column" onClick={() => removeColumn(c.id)}>
+                        <Icon name="close" className="ico" />
                       </button>
                     )}
                   </th>
@@ -67,8 +68,8 @@ export default function TableGridBody({ panel, edit, update }: BodyProps) {
                   <td key={c.id}>
                     <Editable plain value={r.cells[c.id] || ''} disabled={!edit} onCommit={(v) => setCell(r.id, c.id, v)} />
                     {edit && i === columns.length - 1 && rows.length > 1 && (
-                      <button className="cell-remove row-remove" title="Delete row" onClick={() => removeRow(r.id)}>
-                        ×
+                      <button className="cell-remove row-remove" title="Delete row" aria-label="Delete row" onClick={() => removeRow(r.id)}>
+                        <Icon name="close" className="ico" />
                       </button>
                     )}
                   </td>
@@ -80,8 +81,12 @@ export default function TableGridBody({ panel, edit, update }: BodyProps) {
       </div>
       {edit && (
         <div className="table-tools">
-          <button onClick={addRow}>+ Row</button>
-          <button onClick={addColumn}>+ Column</button>
+          <button className="icon-btn" onClick={addRow} title="Add a row" aria-label="Add a row">
+            <Icon name="rowAdd" />
+          </button>
+          <button className="icon-btn" onClick={addColumn} title="Add a column" aria-label="Add a column">
+            <Icon name="colAdd" />
+          </button>
         </div>
       )}
     </div>
