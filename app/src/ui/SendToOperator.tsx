@@ -5,6 +5,7 @@ import { useApp } from '../store';
 import type { Panel } from '../types';
 import { noteToMarkdown } from './noteMarkdown';
 import { toast } from './Notices';
+import './SendToOperator.css';
 
 const ORIGIN = 'https://operator.psybob.uk';
 const CHANNEL = 'draggle-to-operator/v1';
