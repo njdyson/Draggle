@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
 import type { JSONContent } from '@tiptap/core';
 import { NOTE_EXTENSIONS } from '../format2';
@@ -8,12 +8,11 @@ import { Icon, type IconName } from '../ui/Icon';
 import { useAi } from '../ai';
 import { useApp } from '../store';
 import { NoteAiDialog, type NoteRange } from '../ui/AiNote';
-import { SendToOperatorButton } from '../ui/SendToOperator';
 
 // A format 2 note: an editor document saved as JSON. Like Editable, it
 // takes new content from the board only while it is not focused, commits
 // on blur and after a short pause, and commits as the page goes away.
-export default function NoteDocBody({ panel, edit, update }: BodyProps) {
+export default function NoteDocBody({ panel, edit, update, noteDraft }: BodyProps) {
   const committed = useRef<string>(JSON.stringify(panel.doc ?? null));
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const updateRef = useRef(update);
@@ -72,6 +71,12 @@ export default function NoteDocBody({ panel, edit, update }: BodyProps) {
     };
   }, []);
 
+  useLayoutEffect(() => {
+    if (!noteDraft || !editor) return;
+    noteDraft.current = () => editor.isDestroyed ? {} : { doc: editor.getJSON() };
+    return () => { noteDraft.current = null; };
+  }, [editor, noteDraft]);
+
   const state = useEditorState({
     editor,
     selector: ({ editor: e }) =>
@@ -97,8 +102,7 @@ export default function NoteDocBody({ panel, edit, update }: BodyProps) {
   );
   return (
     <div className="note-body">
-      <div className="note-tools" onMouseDown={(e) => e.preventDefault()}>
-        {edit && <>
+      {edit && <div className="note-tools" onMouseDown={(e) => e.preventDefault()}>
           {tool('bold', 'Bold', state?.bold, () => chain().toggleBold().run())}
           {tool('italic', 'Italic', state?.italic, () => chain().toggleItalic().run())}
           {tool('underline', 'Underline', state?.underline, () => chain().toggleUnderline().run())}
@@ -119,9 +123,7 @@ export default function NoteDocBody({ panel, edit, update }: BodyProps) {
               const { from, to } = editor.state.selection;
               setAiRange({ from, to });
             })}
-        </>}
-        <SendToOperatorButton panel={panel} getDraft={() => ({ doc: editor.getJSON() })} />
-      </div>
+      </div>}
       <EditorContent editor={editor} />
       {aiRange && board && <NoteAiDialog editor={editor} range={aiRange} panel={panel} board={board} close={() => setAiRange(null)} />}
     </div>

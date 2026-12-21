@@ -126,6 +126,85 @@ await test('reloading straight after typing keeps the text', async (newPage) => 
   assert.match(JSON.stringify(data.items[0].doc), /Typed then reloaded at once/);
 });
 
+// Stand in for the Operator popup: verify the real menu action reaches the
+// existing origin/nonce handshake without creating a production note.
+async function fakeOperator(page) {
+  await page.evaluate(() => {
+    const frame = document.createElement('iframe');
+    frame.hidden = true;
+    document.body.append(frame);
+    const popup = frame.contentWindow;
+    const calls = [];
+    window.operatorTest = calls;
+    window.open = (url) => {
+      const target = new URL(url);
+      calls.push({ url });
+      popup.postMessage = (payload, origin) => calls.push({ payload, origin });
+      const reply = (type) => window.dispatchEvent(new MessageEvent('message', {
+        origin: target.origin, source: popup, data: { channel: 'draggle-to-operator/v1', nonce: target.hash.slice(1), type },
+      }));
+      setTimeout(() => { reply('ready'); reply('ready'); reply('saved'); }, 0);
+      return popup;
+    };
+  });
+}
+
+async function checkOperatorMenu(page, shell, text) {
+  const action = shell.getByRole('button', { name: 'Send to Operator', exact: true });
+  assert.equal(await action.count(), 0, 'no action on the canvas');
+  await shell.locator('.note-text').fill(text);
+  await shell.getByRole('button', { name: 'Panel menu', exact: true }).click();
+  await shell.locator('.panel-menu').getByRole('button', { name: 'Send to Operator', exact: true }).click();
+  await page.getByText('Note copied to Operator.').waitFor();
+  const calls = await page.evaluate(() => window.operatorTest);
+  assert.equal(calls.length, 2, 'one popup and one message despite repeated ready events');
+  const url = new URL(calls[0].url);
+  assert.equal(url.origin + url.pathname, 'https://operator.psybob.uk/import/draggle');
+  assert.deepEqual(calls[1], { origin: url.origin, payload: {
+    channel: 'draggle-to-operator/v1', nonce: url.hash.slice(1), type: 'note', title: 'Menu note', markdown: text,
+  }});
+  assert.equal(await action.count(), 0, 'menu closes after sending');
+  assert.equal(await shell.locator('.note-text').innerText(), text, 'sending does not replace the original');
+}
+
+for (const format of [1, 2]) {
+  await test(`Send to Operator lives in the panel menu (format ${format})`, async (newPage) => {
+    const page = await newPage();
+    await register(page);
+    const note = { id: 'menu-note', type: 'note', title: 'Menu note', content: '<p>Original</p>',
+      layoutDesktop: { left: 300, top: 220, width: 380, height: 220, zIndex: 1 } };
+    if (format === 2) note.doc = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Original' }] }] };
+    const created = await api(page, 'POST', '/board.php', { boardTitle: 'Menu board', settings: { format }, items: [note] });
+    await page.goto(`${APP}?board=${created.body.boardId}`);
+    await saved(page);
+    await fakeOperator(page);
+    const shell = page.getByTestId('panel-menu-note');
+    await shell.locator(format === 2 ? '.note-doc' : '.editable.note-text').waitFor();
+    await checkOperatorMenu(page, shell, `Fresh draft in format ${format}`);
+
+    if (format === 2) {
+      await shell.hover();
+      await shell.getByLabel('Open full screen').click();
+      await fakeOperator(page);
+      await checkOperatorMenu(page, page.getByRole('dialog', { name: 'Menu note' }), 'Fresh draft in full screen');
+    }
+  });
+}
+
+await test('Send to Operator lives in the phone note header menu', async (newPage) => {
+  const desk = await newPage();
+  const email = await register(desk);
+  const note = await addPanel(desk, 'Note');
+  await note.getByLabel('Panel title').fill('Menu note');
+  await note.getByLabel('Panel title').press('Enter');
+  await saved(desk);
+  const phone = await newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await login(phone, email);
+  await phone.locator('.mobile-item', { hasText: 'Menu note' }).first().click();
+  await fakeOperator(phone);
+  await checkOperatorMenu(phone, phone.locator('.mobile-panel'), 'Fresh draft in phone view');
+});
+
 await test('dragging and resizing a panel saves its layout', async (newPage) => {
   const page = await newPage();
   await register(page);

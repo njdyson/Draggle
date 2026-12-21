@@ -21,6 +21,8 @@ import { openAiGenerate } from './AiDialogs';
 import { widgetMenu } from './Widget';
 import { aiTargetOf, useAi } from '../ai';
 
+import { NoteOperatorMenu, SendToOperatorItem, type NoteDraftReader } from './SendToOperator';
+
 const SNAP = 8; // screen pixels
 const GAP = 10; // board pixels between snapped panels
 const COLOURS = ['', '#3b4252', '#5e3a3a', '#3a5e45', '#3a4a5e', '#5e553a', '#4b3a5e', '#e8e3d3', '#ffffff'];
@@ -82,6 +84,8 @@ export function PanelFrame({ panel, board, edit, opacity }: Props) {
   const setDrag = useView((s) => s.setDrag);
   const [temp, setTemp] = useState<Layout | null>(null);
   const [menu, setMenu] = useState(false);
+  const noteDraft = useRef<NoteDraftReader | null>(null);
+  const focusedNoteDraft = useRef<NoteDraftReader | null>(null);
   const [focused, setFocused] = useState(false);
   const [encrypting, setEncrypting] = useState(false);
   const [, force] = useState(0);
@@ -228,7 +232,7 @@ export function PanelFrame({ panel, board, edit, opacity }: Props) {
         <button className="panel-menu-button" aria-label="Panel menu" onPointerDown={(e) => e.stopPropagation()} onClick={() => setMenu(!menu)}>
           ⋯
         </button>
-        {menu && <PanelMenu panel={panel} view={view} board={board} edit={edit} close={() => setMenu(false)} update={update} encrypt={() => setEncrypting(true)} />}
+        {menu && <PanelMenu panel={panel} view={view} board={board} edit={edit} canSendNote={!!view && !locked && panel.type === 'note'} getNoteDraft={() => noteDraft.current?.() ?? {}} close={() => setMenu(false)} update={update} encrypt={() => setEncrypting(true)} />}
       </div>
       <div className="panel-body">
         {isArea ? null : !view ? (
@@ -243,15 +247,16 @@ export function PanelFrame({ panel, board, edit, opacity }: Props) {
         ) : isShelf ? (
           <ShelfBody panel={panel} board={board} edit={edit} />
         ) : Body ? (
-          <Body panel={view} edit={edit} update={update} />
+          <Body panel={view} edit={edit} update={update} noteDraft={noteDraft} />
         ) : (
           <div className="unknown">This panel type ({panel.type}) is not supported yet.</div>
         )}
       </div>
       {edit && <div className="resize-handle" onPointerDown={(e) => startGesture(e, 'resize')} aria-hidden />}
       {focused && Body && view && !locked && (
-        <FocusView panel={view} edit={edit} update={update} close={() => setFocused(false)}>
-          <Body panel={view} edit={edit} update={update} />
+        <FocusView panel={view} edit={edit} update={update} close={() => setFocused(false)}
+          menu={panel.type === 'note' && <NoteOperatorMenu panel={view} getDraft={() => focusedNoteDraft.current?.() ?? {}} />}>
+          <Body panel={view} edit={edit} update={update} noteDraft={focusedNoteDraft} />
         </FocusView>
       )}
       {encrypting && <EncryptDialog panel={panel} board={board} close={() => setEncrypting(false)} />}
@@ -260,7 +265,7 @@ export function PanelFrame({ panel, board, edit, opacity }: Props) {
 }
 
 // One panel, large and centred over the board, for focused editing.
-function FocusView({ panel, edit, update, close, children }: { panel: Panel; edit: boolean; update: (f: Partial<Panel>) => void; close: () => void; children: ReactNode }) {
+function FocusView({ panel, edit, update, close, children, menu }: { panel: Panel; edit: boolean; update: (f: Partial<Panel>) => void; close: () => void; children: ReactNode; menu?: ReactNode }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -306,6 +311,7 @@ function FocusView({ panel, edit, update, close, children }: { panel: Panel; edi
           >
             ⤡
           </button>
+          {menu}
         </div>
         <div className="focus-body">{children}</div>
       </div>
@@ -347,6 +353,8 @@ function PanelMenu({
   view,
   board,
   edit,
+  canSendNote,
+  getNoteDraft,
   close,
   update,
   encrypt,
@@ -355,6 +363,8 @@ function PanelMenu({
   view: Panel | null;
   board: BoardData;
   edit: boolean;
+  canSendNote: boolean;
+  getNoteDraft: NoteDraftReader;
   close: () => void;
   update: (f: Partial<Panel>) => void;
   encrypt: () => void;
@@ -393,6 +403,7 @@ function PanelMenu({
   return (
     <div className="panel-menu menu" ref={ref} onPointerDown={(e) => e.stopPropagation()}>
       {open && item('Copy as text', () => void navigator.clipboard?.writeText(panelText(panel)))}
+      {canSendNote && <SendToOperatorItem panel={panel} getDraft={getNoteDraft} close={close} />}
       {edit && (
         <>
           {aiOn && open && !panel.contentLocked && aiTargetOf(panel) &&

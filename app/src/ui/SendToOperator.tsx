@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { JSONContent } from '@tiptap/core';
 import { htmlToDoc } from '../format2';
 import { isEncrypted } from '../crypto';
@@ -13,12 +13,14 @@ const CHANNEL = 'draggle-to-operator/v1';
 const MAX_BYTES = 128 * 1024;
 
 type Draft = { doc?: JSONContent; html?: string };
+export type NoteDraftReader = () => Draft;
+const pending = new Set<string>();
 
 function send(panel: Panel, getDraft: () => Draft, encrypted: boolean, onFinish: () => void): boolean {
   if (encrypted && !window.confirm('Send an unencrypted copy of this note to Operator? Your original will stay encrypted in Draggle.')) return false;
 
   const draft = getDraft();
-  const markdown = noteToMarkdown(draft.doc ?? htmlToDoc(draft.html ?? panel.content));
+  const markdown = noteToMarkdown(draft.doc ?? (draft.html !== undefined ? htmlToDoc(draft.html) : panel.doc ?? htmlToDoc(panel.content)));
   const title = (panel.title?.trim() || 'Untitled note').slice(0, 200);
   if (!markdown && !panel.title?.trim()) {
     toast('This note is empty.');
@@ -74,23 +76,47 @@ function send(panel: Panel, getDraft: () => Draft, encrypted: boolean, onFinish:
   return true;
 }
 
-export function SendToOperatorButton({ panel, getDraft }: { panel: Panel; getDraft: () => Draft }) {
-  const encrypted = useApp((s) => isEncrypted(s.board.local?.panels[panel.id]));
-  const busy = useRef(false);
-  const [sending, setSending] = useState(false);
+type ActionProps = { panel: Panel; getDraft: NoteDraftReader; close: () => void };
+
+export function SendToOperatorItem({ panel, getDraft, close }: ActionProps) {
+  const boardId = useApp((s) => s.board.boardId);
+  const key = JSON.stringify([boardId, panel.id]);
   const start = () => {
-    if (busy.current) return;
-    busy.current = true;
-    const started = send(panel, getDraft, encrypted, () => {
-      busy.current = false;
-      setSending(false);
-    });
-    if (started) setSending(true);
-    else busy.current = false;
+    if (pending.has(key)) return;
+    const board = useApp.getState().board;
+    const raw = board.local?.panels[panel.id];
+    if (board.boardId !== boardId || !raw) return;
+    const started = send(panel, getDraft, isEncrypted(raw), () => pending.delete(key));
+    if (started) pending.add(key);
+    close();
   };
+  const sending = pending.has(key);
   return (
-    <button type="button" className="note-send-operator" disabled={sending} onMouseDown={(e) => e.stopPropagation()} onClick={start}>
+    <button type="button" disabled={sending} onClick={start}>
       {sending ? 'Sending…' : 'Send to Operator'}
     </button>
+  );
+}
+
+// The regular board has a panel menu already. Focus and phone views use
+// their own header, so expose the same action in a small overflow menu there.
+export function NoteOperatorMenu({ panel, getDraft }: Omit<ActionProps, 'close'>) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const dismiss = (e: PointerEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    window.addEventListener('pointerdown', dismiss, true);
+    return () => window.removeEventListener('pointerdown', dismiss, true);
+  }, [open]);
+  return (
+    <div className="note-panel-menu-anchor" ref={ref}>
+      <button type="button" className="panel-menu-button" aria-label="Panel menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        ⋯
+      </button>
+      {open && <div className="panel-menu menu"><SendToOperatorItem panel={panel} getDraft={getDraft} close={() => setOpen(false)} /></div>}
+    </div>
   );
 }
