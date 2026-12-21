@@ -8,6 +8,7 @@ import { Icon, type IconName } from '../ui/Icon';
 import { useAi } from '../ai';
 import { useApp } from '../store';
 import { NoteAiDialog, type NoteRange } from '../ui/AiNote';
+import { SendToOperatorButton } from '../ui/SendToOperator';
 
 // A format 2 note: an editor document saved as JSON. Like Editable, it
 // takes new content from the board only while it is not focused, commits
@@ -96,8 +97,8 @@ export default function NoteDocBody({ panel, edit, update }: BodyProps) {
   );
   return (
     <div className="note-body">
-      {edit && (
-        <div className="note-tools" onMouseDown={(e) => e.preventDefault()}>
+      <div className="note-tools" onMouseDown={(e) => e.preventDefault()}>
+        {edit && <>
           {tool('bold', 'Bold', state?.bold, () => chain().toggleBold().run())}
           {tool('italic', 'Italic', state?.italic, () => chain().toggleItalic().run())}
           {tool('underline', 'Underline', state?.underline, () => chain().toggleUnderline().run())}
@@ -118,8 +119,9 @@ export default function NoteDocBody({ panel, edit, update }: BodyProps) {
               const { from, to } = editor.state.selection;
               setAiRange({ from, to });
             })}
-        </div>
-      )}
+        </>}
+        <SendToOperatorButton panel={panel} getDraft={() => ({ doc: editor.getJSON() })} />
+      </div>
       <EditorContent editor={editor} />
       {aiRange && board && <NoteAiDialog editor={editor} range={aiRange} panel={panel} board={board} close={() => setAiRange(null)} />}
     </div>
