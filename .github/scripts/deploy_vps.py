@@ -81,6 +81,8 @@ def apply(source, public, previous, files, check):
     applied = []
     try:
         for rel in order:
+            if str(rel) == "deploy-version.txt":
+                check()
             dest = target(public, rel)
             saved = previous / rel
             if dest.exists():
@@ -90,7 +92,6 @@ def apply(source, public, previous, files, check):
                 shutil.copyfile(dest, saved)
             applied.append(rel)
             copy_atomic(source / rel, dest)
-        check()
     except Exception:
         for rel in reversed(applied):
             old = previous / rel
