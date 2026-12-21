@@ -155,7 +155,9 @@ async function checkOperatorMenu(page, shell, text) {
   await shell.locator('.note-text').fill(text);
   await shell.getByRole('button', { name: 'Panel menu', exact: true }).click();
   await shell.locator('.panel-menu').getByRole('button', { name: 'Send to Operator', exact: true }).click();
-  await page.getByText('Note copied to Operator.').waitFor();
+  // Wait for this send, not the toast from a previous send on the same page.
+  await page.waitForFunction(() => window.operatorTest.length >= 2);
+  await page.getByText('Note copied to Operator.').last().waitFor();
   const calls = await page.evaluate(() => window.operatorTest);
   assert.equal(calls.length, 2, 'one popup and one message despite repeated ready events');
   const url = new URL(calls[0].url);
