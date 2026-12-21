@@ -1,3 +1,4 @@
+import { useRef, useState } from 'react';
 import type { JSONContent } from '@tiptap/core';
 import { htmlToDoc } from '../format2';
 import { isEncrypted } from '../crypto';
@@ -13,26 +14,26 @@ const MAX_BYTES = 128 * 1024;
 
 type Draft = { doc?: JSONContent; html?: string };
 
-function send(panel: Panel, getDraft: () => Draft, encrypted: boolean) {
-  if (encrypted && !window.confirm('Send an unencrypted copy of this note to Operator? Your original will stay encrypted in Draggle.')) return;
+function send(panel: Panel, getDraft: () => Draft, encrypted: boolean, onFinish: () => void): boolean {
+  if (encrypted && !window.confirm('Send an unencrypted copy of this note to Operator? Your original will stay encrypted in Draggle.')) return false;
 
   const draft = getDraft();
   const markdown = noteToMarkdown(draft.doc ?? htmlToDoc(draft.html ?? panel.content));
   const title = (panel.title?.trim() || 'Untitled note').slice(0, 200);
   if (!markdown && !panel.title?.trim()) {
     toast('This note is empty.');
-    return;
+    return false;
   }
   if (new TextEncoder().encode(markdown).length > MAX_BYTES) {
     toast('This note is too large to send to Operator.');
-    return;
+    return false;
   }
 
   const nonce = crypto.randomUUID();
   const popup = window.open(ORIGIN + '/import/draggle#' + nonce, '_blank');
   if (!popup) {
     toast('Allow pop-ups for Draggle to open Operator.');
-    return;
+    return false;
   }
 
   let delivered = false;
@@ -56,6 +57,7 @@ function send(panel: Panel, getDraft: () => Draft, encrypted: boolean) {
     window.removeEventListener('message', receive);
     window.clearInterval(closed);
     window.clearTimeout(deadline);
+    onFinish();
   }
 
   window.addEventListener('message', receive);
@@ -69,13 +71,26 @@ function send(panel: Panel, getDraft: () => Draft, encrypted: boolean) {
     finish();
     toast(delivered ? 'Operator didn’t confirm the copy. Check Operator before trying again.' : 'Operator didn’t connect. Sign in there and try again.');
   }, 5 * 60 * 1000);
+  return true;
 }
 
 export function SendToOperatorButton({ panel, getDraft }: { panel: Panel; getDraft: () => Draft }) {
   const encrypted = useApp((s) => isEncrypted(s.board.local?.panels[panel.id]));
+  const busy = useRef(false);
+  const [sending, setSending] = useState(false);
+  const start = () => {
+    if (busy.current) return;
+    busy.current = true;
+    const started = send(panel, getDraft, encrypted, () => {
+      busy.current = false;
+      setSending(false);
+    });
+    if (started) setSending(true);
+    else busy.current = false;
+  };
   return (
-    <button type="button" className="note-send-operator" onClick={() => send(panel, getDraft, encrypted)}>
-      Send to Operator
+    <button type="button" className="note-send-operator" disabled={sending} onMouseDown={(e) => e.stopPropagation()} onClick={start}>
+      {sending ? 'Sending…' : 'Send to Operator'}
     </button>
   );
 }
