@@ -576,6 +576,8 @@ await test('a Video panel plays YouTube links only when asked, and keeps them af
   await panel.getByTestId('video-play').hover();
   assert.deepEqual(await panel.locator('.video-thumb').boundingBox(), before);
   assert.equal(await panel.getByTestId('video-play').evaluate((el) => getComputedStyle(el).backgroundImage), 'none');
+  // Two short rows fit, so the list has no scroll bar.
+  assert.ok(await panel.locator('.video-list').evaluate((el) => el.scrollHeight <= el.clientHeight), 'video list does not scroll');
   await panel.locator('.video-pick').first().click();
   await panel.getByTestId('video-play').click();
   assert.equal(await panel.locator('iframe').getAttribute('src'), 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?start=95&autoplay=1&rel=0&playsinline=1');

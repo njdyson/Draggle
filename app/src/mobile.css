@@ -745,6 +745,9 @@ body:has(.app.narrow) {
 .app.narrow .mobile-panel .video-list {
   max-height: none;
 }
+.app.narrow .mobile-panel .video-list .row-actions {
+  transform: none;
+}
 .app.narrow .mobile-panel .video-list li {
   border-radius: 10px;
   padding-left: 4px;
