@@ -10,6 +10,7 @@ import { Editable } from '../ui/Editable';
 import { clean, escapeText, safeUrl } from '../html';
 import { boardFormat, FORMAT, isoDate, type ListStyle } from '../format2';
 import NoteDocBody from './NoteDoc';
+import { SendToOperatorButton } from '../ui/SendToOperator';
 import TableGridBody from './TableGrid';
 import { newId } from '../board';
 import { dispatch, useApp } from '../store';
@@ -264,10 +265,12 @@ function exec(cmd: string, arg?: string) {
 }
 
 export function NoteBody({ panel, edit, update }: BodyProps) {
+  const note = useRef<HTMLDivElement>(null);
+  const getDraft = () => ({ html: note.current?.querySelector('.note-text')?.innerHTML ?? panel.content });
   return (
-    <div className="note-body">
-      {edit && (
-        <div className="note-tools" onMouseDown={(e) => e.preventDefault()}>
+    <div className="note-body" ref={note}>
+      <div className="note-tools" onMouseDown={(e) => e.preventDefault()}>
+        {edit && <>
           <button title="Bold" aria-label="Bold" onClick={() => exec('bold')}>
             <Icon name="bold" className="ico" />
           </button>
@@ -296,8 +299,9 @@ export function NoteBody({ panel, edit, update }: BodyProps) {
           >
             <Icon name="links" className="ico" />
           </button>
-        </div>
-      )}
+        </>}
+        <SendToOperatorButton panel={panel} getDraft={getDraft} />
+      </div>
       <Editable value={panel.content} disabled={!edit} className="note-text" placeholder="Write something…" onCommit={(v) => update({ content: v })} />
     </div>
   );
