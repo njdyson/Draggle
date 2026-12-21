@@ -1,0 +1,7 @@
+.note-tools:has(.note-send-operator) {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+.note-tools .note-send-operator {
+  white-space: nowrap;
+}
