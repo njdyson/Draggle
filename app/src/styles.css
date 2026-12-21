@@ -761,7 +761,8 @@ body:has(.panel.dragging) .video-frame iframe {
   margin: 0;
   padding: 0;
   max-height: 40%;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   flex: none;
 }
 .video-list li {
@@ -779,6 +780,12 @@ body:has(.panel.dragging) .video-frame iframe {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* The hover toolbar is about as tall as a row: centre it so that, even when
+   hidden, it never pokes out below the last row and adds a scroll bar. */
+.video-list .row-actions {
+  top: 50%;
+  transform: translateY(-50%);
 }
 .video-list .row-actions a {
   padding: 0 6px;
