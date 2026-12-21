@@ -1,7 +1,12 @@
-.note-tools:has(.note-send-operator) {
-  flex-wrap: wrap;
-  max-width: 100%;
+.note-panel-menu-anchor {
+  position: relative;
+  flex-shrink: 0;
 }
-.note-tools .note-send-operator {
-  white-space: nowrap;
+.note-panel-menu-anchor .panel-menu {
+  top: calc(100% + 4px);
+  right: 0;
+}
+.mobile-panel-head .note-panel-menu-anchor > button {
+  min-width: 44px;
+  min-height: 44px;
 }

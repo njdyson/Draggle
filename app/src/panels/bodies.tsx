@@ -1,6 +1,6 @@
 import { imageFromTransfer, pickImage, uploadImage } from '../upload';
 import type { JSX } from 'react';
-import { useEffect, useRef, useState, type DragEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type RefObject } from 'react';
 import { useAi } from '../ai';
 import { openAiGenerate } from '../ui/AiDialogs';
 import type { BoardData, LinkItem, Panel, QA, Step, Subtask, Todo } from '../types';
@@ -10,7 +10,7 @@ import { Editable } from '../ui/Editable';
 import { clean, escapeText, safeUrl } from '../html';
 import { boardFormat, FORMAT, isoDate, type ListStyle } from '../format2';
 import NoteDocBody from './NoteDoc';
-import { SendToOperatorButton } from '../ui/SendToOperator';
+import type { NoteDraftReader } from '../ui/SendToOperator';
 import TableGridBody from './TableGrid';
 import { newId } from '../board';
 import { dispatch, useApp } from '../store';
@@ -23,6 +23,7 @@ export type BodyProps = {
   panel: Panel;
   edit: boolean;
   update: (fields: Partial<Panel>) => void;
+  noteDraft?: RefObject<NoteDraftReader | null>;
 };
 
 const TODO_MIME = 'application/x-draggle-todo';
@@ -264,13 +265,16 @@ function exec(cmd: string, arg?: string) {
   document.execCommand(cmd, false, arg);
 }
 
-export function NoteBody({ panel, edit, update }: BodyProps) {
+export function NoteBody({ panel, edit, update, noteDraft }: BodyProps) {
   const note = useRef<HTMLDivElement>(null);
-  const getDraft = () => ({ html: note.current?.querySelector('.note-text')?.innerHTML ?? panel.content });
+  useLayoutEffect(() => {
+    if (!noteDraft) return;
+    noteDraft.current = () => ({ html: note.current?.querySelector('.note-text')?.innerHTML });
+    return () => { noteDraft.current = null; };
+  }, [noteDraft]);
   return (
     <div className="note-body" ref={note}>
-      <div className="note-tools" onMouseDown={(e) => e.preventDefault()}>
-        {edit && <>
+      {edit && <div className="note-tools" onMouseDown={(e) => e.preventDefault()}>
           <button title="Bold" aria-label="Bold" onClick={() => exec('bold')}>
             <Icon name="bold" className="ico" />
           </button>
@@ -299,9 +303,7 @@ export function NoteBody({ panel, edit, update }: BodyProps) {
           >
             <Icon name="links" className="ico" />
           </button>
-        </>}
-        <SendToOperatorButton panel={panel} getDraft={getDraft} />
-      </div>
+      </div>}
       <Editable value={panel.content} disabled={!edit} className="note-text" placeholder="Write something…" onCommit={(v) => update({ content: v })} />
     </div>
   );

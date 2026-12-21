@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Sheet, useMobile } from './Sheet';
 import type { BoardData, Panel, Todo } from '../types';
 import { getLayout, shelfEntryId, stripMeta } from '../board';
@@ -178,10 +178,13 @@ function iconFor(type: string, p?: Panel): IconName {
   return p?.todos ? 'list' : 'note';
 }
 
+import { NoteOperatorMenu, type NoteDraftReader } from './SendToOperator';
+
 function MobilePanel({ panel, board, edit, onBack }: { panel: Panel; board: BoardData; edit: boolean; onBack: () => void }) {
   const pv = usePanelView(panel);
   const view = pv.view;
   const update = pv.update;
+  const noteDraft = useRef<NoteDraftReader | null>(null);
   const Body = view ? bodyFor(view) : undefined;
   const todos = view && Array.isArray(view.todos) ? view.todos : null;
   const checks = view && todos && todos.length > 0 && listStyleOf(view) === 'checklist';
@@ -205,6 +208,8 @@ function MobilePanel({ panel, board, edit, onBack }: { panel: Panel; board: Boar
           </button>
         )}
         <SyncBadge />
+        {view?.type === 'note' && (!panel.contentLocked || unlocked.has(panel.id)) &&
+          <NoteOperatorMenu panel={view} getDraft={() => noteDraft.current?.() ?? {}} />}
         {canShelve && (
           <button className="m-shelve" onClick={() => setPickShelf(true)} aria-label="Add to shelf" title="Add to shelf">
             <Icon name="shelf" />
@@ -268,7 +273,7 @@ function MobilePanel({ panel, board, edit, onBack }: { panel: Panel; board: Boar
           ) : panel.type === 'shelf' ? (
             <ShelfBody panel={panel} board={board} edit={edit} phone />
           ) : Body ? (
-            <Body panel={view} edit={edit} update={update} />
+            <Body panel={view} edit={edit} update={update} noteDraft={noteDraft} />
           ) : null}
         </div>
       </div>
