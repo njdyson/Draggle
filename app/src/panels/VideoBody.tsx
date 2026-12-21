@@ -86,9 +86,9 @@ export default function VideoBody({ panel, edit, update }: BodyProps) {
             className="video-poster"
             onClick={() => setPlaying(true)}
             title={`Play ${current.title || 'video'}`}
-            style={ref.id ? { backgroundImage: `url("${thumbnailUrl(ref)}")` } : undefined}
             data-testid="video-play"
           >
+            {ref.id && <img className="video-thumb" src={thumbnailUrl(ref)} alt="" draggable={false} />}
             <span className="video-play" aria-hidden="true">
               <svg viewBox="0 0 68 48">
                 <path d="M66.5 7.7a8.5 8.5 0 0 0-6-6C55.3.3 34 .3 34 .3s-21.3 0-26.5 1.4a8.5 8.5 0 0 0-6 6C.2 13 .2 24 .2 24s0 11 1.3 16.3a8.5 8.5 0 0 0 6 6C12.7 47.7 34 47.7 34 47.7s21.3 0 26.5-1.4a8.5 8.5 0 0 0 6-6C67.8 35 67.8 24 67.8 24s0-11-1.3-16.3z" fill="#f00" />

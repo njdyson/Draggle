@@ -706,8 +706,23 @@ li:hover > div > .row-actions,
   place-items: center;
   padding: 0;
   border-radius: 0;
-  background: #000 center / cover no-repeat;
+  background: #000;
   cursor: pointer;
+}
+/* The global button hover colour must not show over the thumbnail. */
+.video-poster:hover {
+  background: #000;
+}
+.video-thumb {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+.video-play {
+  position: relative;
 }
 .video-play svg {
   width: 64px;

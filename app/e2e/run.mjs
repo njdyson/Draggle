@@ -570,7 +570,12 @@ await test('a Video panel plays YouTube links only when asked, and keeps them af
   await panel.getByRole('button', { name: 'Add the video', exact: true }).click();
   // The newest video is shown, as a poster: no player until play is pressed.
   assert.equal(await panel.locator('iframe').count(), 0);
-  assert.match(await panel.getByTestId('video-play').getAttribute('style'), /i\.ytimg\.com\/vi\/aqz-KE-bpKQ/);
+  assert.equal(await panel.locator('.video-thumb').getAttribute('src'), 'https://i.ytimg.com/vi/aqz-KE-bpKQ/hqdefault.jpg');
+  // Hovering the thumbnail must not move or tile it.
+  const before = await panel.locator('.video-thumb').boundingBox();
+  await panel.getByTestId('video-play').hover();
+  assert.deepEqual(await panel.locator('.video-thumb').boundingBox(), before);
+  assert.equal(await panel.getByTestId('video-play').evaluate((el) => getComputedStyle(el).backgroundImage), 'none');
   await panel.locator('.video-pick').first().click();
   await panel.getByTestId('video-play').click();
   assert.equal(await panel.locator('iframe').getAttribute('src'), 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?start=95&autoplay=1&rel=0&playsinline=1');
