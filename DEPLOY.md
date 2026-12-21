@@ -1,24 +1,16 @@
 # Deploying Draggle
 
-GitHub is the source of truth. Do not upload files by FTP; changes made on the server are overwritten by the next deploy.
+GitHub is the source of truth. Pushes to `main` run **Deploy**, which tests and builds the app before publishing the allowlisted public files to the `vps-release` branch. That branch is generated: do not edit it manually. The VPS pulls the current tested revision over HTTPS; GitHub does not have VPS credentials.
 
-## How it works
+- To check a branch without publishing, run Actions → Deploy with **dry run** on. Only `main` can publish a release.
+- A small job on the VPS usually picks up the published build within a minute. Compare [the live revision](https://draggle.app/deploy-version.txt) with the commit on `main`.
+- The installer leaves `config.php`, the database, uploads, and backups alone. It preserves previous asset URLs and installs the new index last. If its HTTPS smoke checks fail, it restores the files it just changed.
+- To roll back source, revert the bad change on `main` and wait for the new build. In an emergency, an administrator can pause the VPS polling job before changing files manually.
+- The production database backup runs directly on the VPS each night. The old shared-host **Database backup** GitHub workflow is not the production backup.
 
-- **Deploy workflow** (`.github/workflows/deploy.yml`) copies the repo to the Fasthosts web space over SSH with rsync.
-  - It deploys to `htdocs/` (draggle.app). There is no staging site; while the rebuild is in progress the new app lives in its own subfolder of the live site.
-  - Run it by hand: Actions > Deploy > Run workflow. "Dry run" is on by default and only lists what would change. Untick it to deploy.
-  - Pushes to `main` deploy automatically once the `AUTO_DEPLOY` repository variable is set to `true` (Settings > Secrets and variables > Actions > Variables).
-  - Files listed in `.deployignore` are never uploaded. rsync does not delete files on the server.
-- **Backup workflow** (`.github/workflows/backup.yml`) runs every night at 03:15 UTC (or by hand). It calls `backup.php` with a token from the server's `config.php`; `backup.php` writes a gzipped SQL dump to `~/backups` on the web space (outside the web root) and keeps 30 days. The host blocks SSH tunnels and has no `mysqldump`, which is why the dump runs in PHP.
+## VPS setup
 
-## Server setup
-
-- `htdocs/` needs a `config.php` (copy `config.sample.php`). It holds the database settings and admin email and is never committed.
-- SSH: `ssh.draggle.app`, port 1022. The GitHub deploy key is in the `DEPLOY_SSH_KEY` repository secret; its public half is in `~/.ssh/authorized_keys` on the server, labelled `github-actions-deploy@draggle`.
-
-## Rolling back
-
-Re-run the Deploy workflow on an earlier commit (Actions > Deploy > Run workflow > choose the branch or tag), or revert the commit on `main` and deploy again.
+Install `.github/scripts/deploy_vps.py` outside the web root at `/var/www/vhosts/psybob.uk/draggle.app/bin/deploy-vps.py`, owned by the subscription user. Run it as that user with `python3 ... pull --dry-run` before enabling the polling job. Keep support logs and deployment state outside `public/`.
 
 ## The app
 

@@ -1,93 +1,99 @@
 name: Deploy
 
-# Uploads the repo to draggle.app (Fasthosts web space) over SSH with rsync.
-# Run by hand from the Actions tab (dry run is on by default and only lists
-# changes). Pushes to main deploy automatically once the repository variable
-# AUTO_DEPLOY is set to true.
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       dry_run:
-        description: Only list what would change
+        description: Build and test without publishing to the VPS
         type: boolean
         default: true
-  push:
-    branches: [main]
+
+permissions:
+  contents: read
 
 concurrency:
   group: deploy-production
   cancel-in-progress: false
 
-env:
-  SSH_HOST: ssh.draggle.app
-  SSH_PORT: "1022"
-  SSH_USER: csh3178330
-  KNOWN_HOSTS: "[ssh.draggle.app]:1022 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICAb7GoirtEov/5iqP03N7f9/EvtZ47eqELPmaKn3OcW"
-
 jobs:
-  deploy:
-    if: github.event_name == 'workflow_dispatch' || vars.AUTO_DEPLOY == 'true'
+  build:
     runs-on: ubuntu-latest
-    environment: production
     steps:
       - uses: actions/checkout@v4
-
-      - name: Pick options
-        id: target
-        run: |
-          echo "path=htdocs/" >> "$GITHUB_OUTPUT"
-          if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then echo "dry=--dry-run" >> "$GITHUB_OUTPUT"; fi
-
-      - name: Set up SSH key
-        run: |
-          install -m 700 -d ~/.ssh
-          # Strip Windows line endings: a key pasted from Windows fails to load otherwise.
-          printf '%s\n' "${{ secrets.DEPLOY_SSH_KEY }}" | tr -d '\r' > ~/.ssh/deploy_key
-          chmod 600 ~/.ssh/deploy_key
-          # Safe diagnostics only (shape of the secret, never its content), shown as annotations.
-          K=~/.ssh/deploy_key
-          echo "::notice::Key secret has $(wc -l < $K) lines; BEGIN line ok: $(head -1 $K | grep -qx -- '-----BEGIN OPENSSH PRIVATE KEY-----' && echo yes || echo no); END line ok: $(grep -v '^$' $K | tail -1 | grep -qx -- '-----END OPENSSH PRIVATE KEY-----' && echo yes || echo no); blank lines: $(grep -c '^$' $K)"
-          ssh-keygen -y -f ~/.ssh/deploy_key > ~/.ssh/deploy_key.pub \
-            || { echo "::error::DEPLOY_SSH_KEY is not a readable private key"; exit 1; }
-          echo "::notice::Key fingerprint $(ssh-keygen -lf ~/.ssh/deploy_key.pub | cut -d' ' -f2)"
-          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-          printf 'Host %s\n  BatchMode yes\n' "$SSH_HOST" > ~/.ssh/config
-          ssh -i ~/.ssh/deploy_key -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" true \
-            || { echo "::error::The server refused the login with DEPLOY_SSH_KEY"; exit 1; }
-
-      - name: Check config.php exists on the server
-        run: |
-          ssh -i ~/.ssh/deploy_key -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" \
-            "test -f '${{ steps.target.outputs.path }}config.php'" \
-            || { echo "::error::config.php missing in ${{ steps.target.outputs.path }}"; exit 1; }
-
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: app/package-lock.json
-
-      - name: Build the app
+      - name: Test and build the app
         working-directory: app
         run: |
           npm ci
+          npm test
           npm run build
-
-      - name: Upload with rsync
+      - name: Package only the public web files
         run: |
-          rsync -rlvz --checksum --itemize-changes ${{ steps.target.outputs.dry }} \
-            --exclude-from=.deployignore \
-            -e "ssh -i $HOME/.ssh/deploy_key -p $SSH_PORT" \
-            ./ "$SSH_USER@$SSH_HOST:${{ steps.target.outputs.path }}"
-          # The built app goes to the web root. Its assets/ folder is only the
-          # app's, so --delete there cleans out files from earlier builds.
-          rsync -rlvz --checksum --itemize-changes ${{ steps.target.outputs.dry }} --exclude=assets/ \
-            -e "ssh -i $HOME/.ssh/deploy_key -p $SSH_PORT" \
-            app/dist/ "$SSH_USER@$SSH_HOST:${{ steps.target.outputs.path }}"
-          rsync -rlvz --checksum --delete --itemize-changes ${{ steps.target.outputs.dry }} \
-            -e "ssh -i $HOME/.ssh/deploy_key -p $SSH_PORT" \
-            app/dist/assets/ "$SSH_USER@$SSH_HOST:${{ steps.target.outputs.path }}assets/"
-          # The old preview address now redirects to the main app.
-          rsync -rlvz --checksum --delete --itemize-changes ${{ steps.target.outputs.dry }} \
-            -e "ssh -i $HOME/.ssh/deploy_key -p $SSH_PORT" \
-            redirects/next/ "$SSH_USER@$SSH_HOST:${{ steps.target.outputs.path }}next/"
+          set -euo pipefail
+          release="$RUNNER_TEMP/draggle-release"
+          install -d "$release/next"
+          cp -a app/dist/. "$release/"
+          cp -a Backgrounds "$release/"
+          cp -- ai.php auth.php backgrounds.php board.php db.php sync.php sync_lib.php upload.php \
+            admin.html favicon.ico 'Draggle Logo.png' "$release/"
+          cp -- redirects/next/index.html "$release/next/index.html"
+          printf '%s\n' "$GITHUB_SHA" > "$release/deploy-version.txt"
+          python3 .github/scripts/deploy_vps.py validate "$release"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: draggle-web
+          path: ${{ runner.temp }}/draggle-release
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || !inputs.dry_run)
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: draggle-web
+          path: ${{ runner.temp }}/draggle-release
+      - name: Publish the validated build to the VPS feed
+        run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+          stage="$RUNNER_TEMP/draggle-feed"
+          if git ls-remote --exit-code origin refs/heads/vps-release >/dev/null; then
+            git fetch --depth=1 origin refs/heads/vps-release
+            git worktree add --detach "$stage" FETCH_HEAD
+          else
+            git worktree add --detach "$stage" HEAD
+            git -C "$stage" switch --orphan vps-release-initial
+          fi
+          rsync -r --delete --exclude=.git "$RUNNER_TEMP/draggle-release/" "$stage/"
+          git -C "$stage" add -A
+          if ! git -C "$stage" diff --cached --quiet; then
+            git -C "$stage" -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com \
+              commit -m "Deploy Draggle ${GITHUB_SHA}"
+            git -C "$stage" push origin HEAD:refs/heads/vps-release
+          fi
+      - name: Verify the VPS is serving this revision
+        run: |
+          set -euo pipefail
+          for attempt in {1..12}; do
+            revision=$(curl -fsS --max-time 8 -H "Cache-Control: no-cache" \
+              "https://draggle.app/deploy-version.txt?revision=$GITHUB_SHA&attempt=$attempt" 2>/dev/null || true)
+            if [ "$revision" = "$GITHUB_SHA" ]; then exit 0; fi
+            sleep 10
+          done
+          echo "::error::The build was published but the live VPS did not confirm the revision."
+          exit 1
