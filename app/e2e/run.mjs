@@ -171,6 +171,52 @@ async function checkOperatorMenu(page, shell, text) {
   assert.equal(await shell.locator('.note-text').innerText(), text, 'sending does not replace the original');
 }
 
+// Sends the list open in shell and gives back what Operator was sent.
+async function sendList(page, shell) {
+  await fakeOperator(page);
+  await shell.getByRole('button', { name: 'Panel menu', exact: true }).click();
+  await shell.locator('.panel-menu').getByRole('button', { name: 'Send to Operator', exact: true }).click();
+  await page.waitForFunction(() => window.operatorTest.length >= 2);
+  await page.getByText('List copied to Operator.').last().waitFor();
+  const calls = await page.evaluate(() => window.operatorTest);
+  assert.equal(calls.length, 2, 'one popup and one message');
+  const { nonce, channel, ref, ...list } = calls[1].payload;
+  assert.equal(channel, 'draggle-to-operator/v1');
+  assert.match(ref, /\/menu-list$/);
+  return list;
+}
+
+await test('Send to Operator sends a list from the board, full screen and a phone', async (newPage) => {
+  const page = await newPage();
+  const email = await register(page);
+  const list = { id: 'menu-list', type: 'list', style: 'process', showNumbers: true, title: 'Bake bread',
+    todos: [{ id: 'a', text: 'Mix &amp; rest', checked: false, date: '2026-12-24', description: 'Gently', time: '10 min',
+      subtasks: [{ id: 's', text: 'Weigh', checked: false, date: '', description: '' }] }],
+    layoutDesktop: { left: 300, top: 220, width: 380, height: 300, zIndex: 1 } };
+  const created = await api(page, 'POST', '/board.php', { boardTitle: 'List board', settings: { format: 2 }, items: [list] });
+  await page.goto(`${APP}?board=${created.body.boardId}`);
+  await saved(page);
+  const shell = page.getByTestId('panel-menu-list');
+  const want = { type: 'list', title: 'Bake bread', style: 'process', showNumbers: true, items: [
+    { text: 'Mix & rest', checked: false, date: '2026-12-24', description: 'Gently', time: '10 min',
+      subtasks: [{ text: 'Weigh', checked: false, date: '', description: '' }] }] };
+  assert.deepEqual(await sendList(page, shell), want);
+
+  // An edit made just before sending goes too.
+  await shell.locator('.todo-row .todo-text').first().fill('Mix well');
+  assert.equal((await sendList(page, shell)).items[0].text, 'Mix well');
+  await shell.hover();
+  await shell.getByLabel('Open full screen').click();
+  assert.equal((await sendList(page, page.getByRole('dialog', { name: 'Bake bread' }))).items[0].text, 'Mix well');
+  await saved(page);
+
+  const phone = await newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await login(phone, email);
+  await phone.goto(`${APP}?board=${created.body.boardId}`);
+  await phone.locator('.mobile-item', { hasText: 'Bake bread' }).first().click();
+  assert.equal((await sendList(phone, phone.locator('.mobile-panel'))).items[0].text, 'Mix well');
+});
+
 for (const format of [1, 2]) {
   await test(`Send to Operator lives in the panel menu (format ${format})`, async (newPage) => {
     const page = await newPage();

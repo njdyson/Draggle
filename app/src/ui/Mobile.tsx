@@ -182,7 +182,7 @@ function iconFor(type: string, p?: Panel): IconName {
   return p?.todos ? 'list' : 'note';
 }
 
-import { NoteOperatorMenu, type NoteDraftReader } from './SendToOperator';
+import { isListPanel, OperatorMenu, type NoteDraftReader } from './SendToOperator';
 
 function MobilePanel({ panel, board, edit, onBack }: { panel: Panel; board: BoardData; edit: boolean; onBack: () => void }) {
   const pv = usePanelView(panel);
@@ -212,8 +212,8 @@ function MobilePanel({ panel, board, edit, onBack }: { panel: Panel; board: Boar
           </button>
         )}
         <SyncBadge />
-        {view?.type === 'note' && (!panel.contentLocked || unlocked.has(panel.id)) &&
-          <NoteOperatorMenu panel={view} getDraft={() => noteDraft.current?.() ?? {}} />}
+        {view && (view.type === 'note' || isListPanel(view)) && (!panel.contentLocked || unlocked.has(panel.id)) &&
+          <OperatorMenu panel={view} getDraft={() => noteDraft.current?.() ?? {}} />}
         {canShelve && (
           <button className="m-shelve" onClick={() => setPickShelf(true)} aria-label="Add to shelf" title="Add to shelf">
             <Icon name="shelf" />

@@ -21,7 +21,7 @@ import { openAiGenerate } from './AiDialogs';
 import { widgetMenu } from './Widget';
 import { aiTargetOf, useAi } from '../ai';
 
-import { NoteOperatorMenu, SendToOperatorItem, type NoteDraftReader } from './SendToOperator';
+import { isListPanel, OperatorMenu, SendToOperatorItem, type NoteDraftReader } from './SendToOperator';
 
 const SNAP = 8; // screen pixels
 const GAP = 10; // board pixels between snapped panels
@@ -232,7 +232,7 @@ export function PanelFrame({ panel, board, edit, opacity }: Props) {
         <button className="panel-menu-button" aria-label="Panel menu" onPointerDown={(e) => e.stopPropagation()} onClick={() => setMenu(!menu)}>
           ⋯
         </button>
-        {menu && <PanelMenu panel={panel} view={view} board={board} edit={edit} canSendNote={!!view && !locked && panel.type === 'note'} getNoteDraft={() => noteDraft.current?.() ?? {}} close={() => setMenu(false)} update={update} encrypt={() => setEncrypting(true)} />}
+        {menu && <PanelMenu panel={panel} view={view} board={board} edit={edit} canSend={!!view && !locked && (panel.type === 'note' || isListPanel(panel))} getNoteDraft={() => noteDraft.current?.() ?? {}} close={() => setMenu(false)} update={update} encrypt={() => setEncrypting(true)} />}
       </div>
       <div className="panel-body">
         {isArea ? null : !view ? (
@@ -255,7 +255,7 @@ export function PanelFrame({ panel, board, edit, opacity }: Props) {
       {edit && <div className="resize-handle" onPointerDown={(e) => startGesture(e, 'resize')} aria-hidden />}
       {focused && Body && view && !locked && (
         <FocusView panel={view} edit={edit} update={update} close={() => setFocused(false)}
-          menu={panel.type === 'note' && <NoteOperatorMenu panel={view} getDraft={() => focusedNoteDraft.current?.() ?? {}} />}>
+          menu={(panel.type === 'note' || isListPanel(panel)) && <OperatorMenu panel={view} getDraft={() => focusedNoteDraft.current?.() ?? {}} />}>
           <Body panel={view} edit={edit} update={update} noteDraft={focusedNoteDraft} />
         </FocusView>
       )}
@@ -353,7 +353,7 @@ function PanelMenu({
   view,
   board,
   edit,
-  canSendNote,
+  canSend,
   getNoteDraft,
   close,
   update,
@@ -363,7 +363,7 @@ function PanelMenu({
   view: Panel | null;
   board: BoardData;
   edit: boolean;
-  canSendNote: boolean;
+  canSend: boolean;
   getNoteDraft: NoteDraftReader;
   close: () => void;
   update: (f: Partial<Panel>) => void;
@@ -403,7 +403,7 @@ function PanelMenu({
   return (
     <div className="panel-menu menu" ref={ref} onPointerDown={(e) => e.stopPropagation()}>
       {open && item('Copy as text', () => void navigator.clipboard?.writeText(panelText(panel)))}
-      {canSendNote && <SendToOperatorItem panel={panel} getDraft={getNoteDraft} close={close} />}
+      {canSend && <SendToOperatorItem panel={panel} getDraft={getNoteDraft} close={close} />}
       {edit && (
         <>
           {aiOn && open && !panel.contentLocked && aiTargetOf(panel) &&
