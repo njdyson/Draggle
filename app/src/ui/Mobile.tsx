@@ -15,7 +15,8 @@ import { isEncrypted } from '../crypto';
 import { EncryptedOverlay, usePanelView } from './Encrypted';
 import { Icon, type IconName } from './Icon';
 import { openAiGenerate } from './AiDialogs';
-import { aiTargetOf, useAi } from '../ai';
+import { aiTargetOf, useAi, type WidgetJob } from '../ai';
+import { jobFor, useWidgetJobs } from '../widgetJobs';
 
 export { Icon, Sheet, useMobile };
 
@@ -88,8 +89,11 @@ export function MobileList({ board, edit }: { board: BoardData; edit: boolean })
   );
 }
 
+const JOB_WORD: Record<WidgetJob['status'], string> = { running: 'Building…', done: 'Ready to review', error: 'The build didn’t finish' };
+
 function Card({ panel: p, onOpen }: { panel: Panel; onOpen: () => void }) {
   const icon = iconFor(p.type, p);
+  const job = useWidgetJobs((s) => jobFor(s.jobs, p.id));
   const locked = isEncrypted(p);
   const todos = !locked && Array.isArray(p.todos) ? p.todos : null;
   const checks = todos && listStyleOf(p) === 'checklist';
@@ -107,7 +111,7 @@ function Card({ panel: p, onOpen }: { panel: Panel; onOpen: () => void }) {
         </span>
         <span className="m-card-titles">
           <span className="mobile-title">{p.title || 'Untitled'}</span>
-          <span className={`mobile-meta ${done ? 'done' : ''}`}>{meta(p)}</span>
+          <span className={`mobile-meta ${done ? 'done' : ''}`}>{(job && JOB_WORD[job.status]) || meta(p)}</span>
         </span>
         {wide && <Icon name="chevron" className="m-chevron" />}
       </span>

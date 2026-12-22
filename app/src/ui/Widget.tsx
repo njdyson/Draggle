@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { create } from 'zustand';
-import { aiApi, AiError, hasKey, useAi, type AiWidgetReply } from '../ai';
+import { aiApi, AiError, hasKey, useAi, type AiWidgetReply, type WidgetJob } from '../ai';
+import { jobFor, markAnnounced, removeWidgetJob, startWidgetJob, useWidgetJobs } from '../widgetJobs';
 import type { BodyProps } from '../panels/bodies';
 import type { BoardData, Panel } from '../types';
 import { useApp } from '../store';
@@ -209,7 +210,64 @@ export function WidgetFrame({
   );
 }
 
-export function WidgetBody({ panel, edit, update }: BodyProps) {
+export function duration(seconds: number): string {
+  const s = Math.max(0, Math.round(seconds));
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
+}
+
+// Time since a build started, counting on between checks with the server.
+function Elapsed({ job }: { job: WidgetJob }) {
+  const [now, setNow] = useState(() => Date.now());
+  const start = useMemo(() => Date.now() - job.seconds * 1000, [job.seconds]);
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  return <>{duration((now - start) / 1000)}</>;
+}
+
+// Above the widget: its build is running, ready to look at, or failed.
+function WidgetJobBar({ panelId }: { panelId: string }) {
+  const job = useWidgetJobs((s) => jobFor(s.jobs, panelId));
+  if (!job) return null;
+  const open = () => openAiGenerate(panelId);
+  return (
+    <div className={`widget-job widget-job-${job.status}`} data-testid="widget-job">
+      {job.status === 'running' && <span className="widget-spinner" aria-hidden="true" />}
+      <span className="widget-job-text">
+        {job.status === 'running' ? (
+          <>
+            Building… <Elapsed job={job} />
+          </>
+        ) : job.status === 'done' ? (
+          'Widget ready to review'
+        ) : (
+          'The build didn’t finish'
+        )}
+      </span>
+      <button className={job.status === 'done' ? 'primary' : ''} onClick={open} data-testid="widget-job-open">
+        {job.status === 'done' ? 'Review' : 'Details'}
+      </button>
+      {job.status === 'error' && (
+        <button onClick={() => void removeWidgetJob(job.id).catch(() => toast('Could not reach Draggle. Check your connection.'))} aria-label="Dismiss">
+          Dismiss
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function WidgetBody(props: BodyProps) {
+  const building = useWidgetJobs((s) => !!jobFor(s.jobs, props.panel.id));
+  return (
+    <div className="widget-body">
+      {props.edit && <WidgetJobBar panelId={props.panel.id} />}
+      <WidgetContent {...props} building={building && props.edit} />
+    </div>
+  );
+}
+
+function WidgetContent({ panel, edit, update, building }: BodyProps & { building: boolean }) {
   const html = typeof panel.widgetHtml === 'string' ? panel.widgetHtml : '';
   const aiOn = useAi((s) => !!s.status?.configured && hasKey(s.status));
   const board = useApp((s) => s.board.local);
@@ -219,9 +277,9 @@ export function WidgetBody({ panel, edit, update }: BodyProps) {
 
   if (!html) {
     return (
-      <div className="widget-body widget-empty" data-testid="widget-empty">
-        <p className="muted">A widget is a small tool that runs in this panel: a calculator, tracker, timer, Kanban board, chart…</p>
-        {edit ? (
+      <div className="widget-empty" data-testid="widget-empty">
+        {!building && <p className="muted">A widget is a small tool that runs in this panel: a calculator, tracker, timer, Kanban board, chart…</p>}
+        {building ? null : edit ? (
           <div className="widget-start">
             {aiOn && (
               <button className="primary" onClick={() => openAiGenerate(panel.id)} data-testid="widget-build-ai">
@@ -251,7 +309,7 @@ export function WidgetBody({ panel, edit, update }: BodyProps) {
   }
   if (!run) {
     return (
-      <div className="widget-body widget-empty">
+      <div className="widget-empty">
         <p className="muted">This widget runs code. It can’t reach the internet or your account.</p>
         <button onClick={() => setRun(true)} data-testid="widget-run">
           Run widget
@@ -260,9 +318,7 @@ export function WidgetBody({ panel, edit, update }: BodyProps) {
     );
   }
   return (
-    <div className="widget-body">
-      <WidgetFrame html={html} data={panel.widgetData ?? null} edit={edit} title={panel.title} sources={sources} onSave={(widgetData) => update({ widgetData })} />
-    </div>
+    <WidgetFrame html={html} data={panel.widgetData ?? null} edit={edit} title={panel.title} sources={sources} onSave={(widgetData) => update({ widgetData })} />
   );
 }
 
@@ -279,42 +335,78 @@ export function WidgetAiDialog({ panel, board, update, close }: { panel: Panel; 
   const current = typeof panel.widgetHtml === 'string' ? panel.widgetHtml : '';
   const [prompt, setPrompt] = useState('');
   const ctx = useAiContext(board, panel, panelText, { current: false, extraChars: prompt.length + current.length, job: 'widget' });
-  const [busy, setBusy] = useState(false);
-  const [started, setStarted] = useState(0);
-  const [now, setNow] = useState(0);
+  const boardId = useApp((s) => s.board.boardId);
+  const job = useWidgetJobs((s) => jobFor(s.jobs, panel.id));
+  const building = job?.status === 'running';
+  const [starting, setStarting] = useState(false);
+  const busy = starting || building;
   const [error, setError] = useState<{ text: string; needsKey?: boolean } | null>(null);
   const [reply, setReply] = useState<AiWidgetReply | null>(null);
-  const [linked, setLinked] = useState<string[]>(() => linkedIds(panel));
+  const [linked, setLinked] = useState<string[]>(() => job?.linked ?? linkedIds(panel));
   const sources = useMemo(() => widgetSources(board, linked), [board, linked]);
-  useAiDialogBasics(status, load, close, busy);
+  // A build carries on without the dialog, so it can be closed at any time.
+  useAiDialogBasics(status, load, close, false);
+
+  // Show what was asked for, also when it was asked on another device.
+  const jobId = job?.id;
   useEffect(() => {
-    if (!busy) return;
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, [busy]);
+    if (!job) return;
+    setPrompt((p) => p || job.prompt);
+    setLinked(job.linked);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jobId]);
+
+  // Fetch the result once the build is done.
+  const jobStatus = job?.status;
+  useEffect(() => {
+    if (!jobId || jobStatus === 'running') return;
+    markAnnounced(jobId);
+    if (jobStatus === 'error') return;
+    let gone = false;
+    aiApi
+      .widgetResult(jobId)
+      .then((r) => !gone && r.result && setReply(r.result))
+      .catch((e) => !gone && setError({ text: e instanceof Error ? e.message : 'Something went wrong' }));
+    return () => {
+      gone = true;
+    };
+  }, [jobId, jobStatus]);
 
   const generate = async () => {
-    if (!prompt.trim() || busy) return;
-    setBusy(true);
-    setStarted(Date.now());
-    setNow(Date.now());
+    if (!prompt.trim() || busy || !boardId) return;
+    setStarting(true);
     setError(null);
-    setReply(null);
     try {
       const { brief, context } = ctx.payload();
-      setReply(
-        await aiApi.widget({
-          prompt: prompt.trim(),
-          brief,
-          context,
-          sources: sources.length ? sourcesForAi(sources) : undefined,
-          ...(current ? { current, data: panel.widgetData ?? null } : {}),
-        }),
-      );
+      await startWidgetJob({
+        boardId,
+        panelId: panel.id,
+        linked,
+        prompt: prompt.trim(),
+        brief,
+        context,
+        sources: sources.length ? sourcesForAi(sources) : undefined,
+        ...(current ? { current, data: panel.widgetData ?? null } : {}),
+      });
+      setReply(null);
     } catch (e) {
       setError({ text: e instanceof Error ? e.message : 'Something went wrong', needsKey: e instanceof AiError && e.needsKey });
     } finally {
-      setBusy(false);
+      setStarting(false);
+    }
+  };
+
+  // Stop a build, or throw away its result.
+  const remove = async () => {
+    if (!job) return;
+    try {
+      await removeWidgetJob(job.id);
+      setReply(null);
+      setError(null);
+      return true;
+    } catch (e) {
+      setError({ text: e instanceof Error ? e.message : 'Something went wrong' });
+      return false;
     }
   };
 
@@ -323,12 +415,12 @@ export function WidgetAiDialog({ panel, board, update, close }: { panel: Panel; 
     const before: Partial<Panel> = { widgetHtml: current, title: panel.title, widgetSources: linkedIds(panel) };
     update({ ...widgetFields(panel, reply.html, reply.title), widgetSources: linked });
     toast(current ? 'Widget updated.' : 'Widget added.', { label: 'Undo', run: () => update(before) });
+    void remove();
     close();
   };
 
-  const secs = Math.max(0, Math.round((now - started) / 1000));
   return (
-    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && !busy && close()}>
+    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && close()}>
       <div className="dialog wide ai-generate ai-widget" role="dialog" aria-label={current ? 'Change widget' : 'Build a widget'} data-testid="ai-widget">
         <h2>{current ? 'Change widget with AI' : 'Build a widget with AI'}</h2>
         {aiReady(status, openAiSettings) || (
@@ -338,6 +430,7 @@ export function WidgetAiDialog({ panel, board, update, close }: { panel: Panel; 
               rows={3}
               placeholder={current ? 'e.g. Add a reset button and show totals per week' : `e.g. ${EXAMPLES[0]}`}
               value={prompt}
+              readOnly={busy}
               onChange={(e) => setPrompt(e.target.value)}
               onKeyDown={(e) => (e.ctrlKey || e.metaKey) && e.key === 'Enter' && void generate()}
               aria-label={current ? 'What should change?' : 'Describe the widget'}
@@ -352,43 +445,63 @@ export function WidgetAiDialog({ panel, board, update, close }: { panel: Panel; 
                 ))}
               </div>
             )}
-            <SourcePicker board={board} panel={panel} linked={linked} setLinked={setLinked} />
-            {ctx.ui}
-            {current && <p className="muted small">The widget’s saved data is sent too, so its new version can keep using it.</p>}
-            {!reply && (
-              <div className="row ai-go">
-                <button className="primary" disabled={!prompt.trim() || busy} onClick={() => void generate()} data-testid="ai-run">
-                  {busy ? `Building… ${secs}s` : current ? 'Change' : 'Build'}
+            {!building && (
+              <>
+                <SourcePicker board={board} panel={panel} linked={linked} setLinked={setLinked} />
+                {ctx.ui}
+                {current && <p className="muted small">The widget’s saved data is sent too, so its new version can keep using it.</p>}
+              </>
+            )}
+            {building && (
+              <div className="widget-building" data-testid="widget-building">
+                <span className="widget-spinner" aria-hidden="true" />
+                <div>
+                  <b>
+                    Building… <Elapsed job={job} />
+                  </b>
+                  <div className="muted small">You can close this, or Draggle itself. The widget will be waiting in this panel when it’s ready.</div>
+                </div>
+                <button onClick={() => void remove()} data-testid="widget-stop">
+                  Stop
                 </button>
-                {busy && <span className="muted small">Widgets usually take 20 to 90 seconds.</span>}
               </div>
             )}
-            {reply && (
+            {!reply && !building && (
+              <div className="row ai-go">
+                <button className="primary" disabled={!prompt.trim() || busy || (job?.status === 'done' && !error)} onClick={() => void generate()} data-testid="ai-run">
+                  {starting ? 'Starting…' : job?.status === 'done' && !error ? 'Loading the result…' : current ? 'Change' : 'Build'}
+                </button>
+              </div>
+            )}
+            {reply && !building && (
               <div className="ai-preview widget-preview" data-testid="ai-preview">
                 {reply.title && <div className="ai-preview-title">{reply.title}</div>}
                 <WidgetFrame html={reply.html} data={panel.widgetData ?? null} edit={false} title="Preview" sources={sources} />
                 <div className="muted small">
                   Preview only: changes here aren’t saved. {reply.usage.input.toLocaleString()} tokens in, {reply.usage.output.toLocaleString()} out
-                  {reply.ms ? ` · ${Math.round(reply.ms / 1000)}s` : ''} · {reply.model}
+                  {reply.ms ? ` · ${duration(reply.ms / 1000)}` : ''} · {reply.model}
                 </div>
               </div>
             )}
-            {reply && (
+            {reply && !building && (
               <div className="row ai-apply">
                 <button className="primary" onClick={use} data-testid="ai-use-widget">
                   Use this widget
                 </button>
                 <button onClick={() => void generate()} disabled={busy}>
-                  {busy ? `Building… ${secs}s` : 'Try again'}
+                  {starting ? 'Starting…' : 'Try again'}
+                </button>
+                <button onClick={() => void remove().then((ok) => ok && close())} data-testid="widget-discard">
+                  Discard
                 </button>
               </div>
             )}
           </>
         )}
-        <AiErrorLine error={error} openSettings={openAiSettings} />
+        <AiErrorLine error={error || (job?.status === 'error' && !starting ? { text: job.error || 'The build failed. Please try again.' } : null)} openSettings={openAiSettings} />
         <div className="dialog-actions">
-          <button onClick={close} disabled={busy}>
-            {reply ? 'Discard' : 'Cancel'}
+          <button onClick={close} data-testid="widget-dialog-close">
+            {building ? 'Close and keep building' : reply ? 'Decide later' : 'Cancel'}
           </button>
         </div>
       </div>

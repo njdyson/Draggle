@@ -33,7 +33,8 @@ const widgetReply = (userText) => {
   const title = userText.includes('<current_widget>') ? 'Click counter v2' : 'Click counter';
   return 'Here is your widget:\n```html\n' + WIDGET(title) + '\n```\nEnjoy!';
 };
-const WIDGET_DELAY = Number(process.env.FAKE_WIDGET_DELAY || 0);
+// A request that says SLOW takes 9 seconds; FAKE_WIDGET_DELAY sets the rest.
+const widgetDelay = (userText) => (/SLOW/.test(userText) ? 9000 : Number(process.env.FAKE_WIDGET_DELAY || 0));
 http.createServer((req, res) => {
   let body = '';
   req.on('data', (d) => (body += d));
@@ -53,7 +54,8 @@ http.createServer((req, res) => {
         return reply(res, 200, { candidates: [{ content: { parts: [{ text: edit ? 'Edited' : 'Here you go' }, { inlineData: { mimeType: 'image/png', data: PNG } }] } }], usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 1290 } });
       }
       if (/You build widgets/.test(b.systemInstruction.parts[0].text)) {
-        return setTimeout(() => reply(res, 200, { candidates: [{ content: { parts: [{ text: widgetReply(b.contents[0].parts[0].text) }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 900, candidatesTokenCount: 700 } }), WIDGET_DELAY);
+        if (/BROKEN/.test(b.contents[0].parts[0].text)) return reply(res, 500, { error: { message: 'Model overloaded' } });
+        return setTimeout(() => reply(res, 200, { candidates: [{ content: { parts: [{ text: widgetReply(b.contents[0].parts[0].text) }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 900, candidatesTokenCount: 700 } }), widgetDelay(b.contents[0].parts[0].text));
       }
       const out = content(b.generationConfig.responseSchema.properties, b.contents[0].parts[0].text, b.systemInstruction.parts[0].text);
       return reply(res, 200, { candidates: [{ content: { parts: [{ text: JSON.stringify(out) }] } }], usageMetadata: { promptTokenCount: 120, candidatesTokenCount: 40 } });
@@ -64,7 +66,7 @@ http.createServer((req, res) => {
       const b = JSON.parse(body);
       if (url === '/xai/images/generations' || url === '/xai/images/edits') return reply(res, 200, { data: [{ b64_json: PNG, mime_type: 'image/png' }], usage: { cost_in_usd_ticks: 1 } });
       if (/You build widgets/.test(b.messages[0].content)) {
-        return setTimeout(() => reply(res, 200, { choices: [{ message: { content: widgetReply(b.messages[1].content) }, finish_reason: 'stop' }], usage: { prompt_tokens: 800, completion_tokens: 600 } }), WIDGET_DELAY);
+        return setTimeout(() => reply(res, 200, { choices: [{ message: { content: widgetReply(b.messages[1].content) }, finish_reason: 'stop' }], usage: { prompt_tokens: 800, completion_tokens: 600 } }), widgetDelay(b.messages[1].content));
       }
       const out = content(b.response_format.json_schema.schema.properties, b.messages[1].content, b.messages[0].content);
       return reply(res, 200, { choices: [{ message: { content: '```json\n' + JSON.stringify(out) + '\n```' } }], usage: { prompt_tokens: 99, completion_tokens: 33 } });

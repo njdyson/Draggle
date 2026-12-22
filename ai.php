@@ -7,15 +7,18 @@
 // POST ai.php?action=save_settings {writing: "provider:model"}
 // POST ai.php?action=generate      {kind, prompt, brief?, context?, current?, before?, after?, selection?}
 // POST ai.php?action=image         {prompt, aspect?, brief?, source?: {mime, data}} -> {image: {mime, data}}
-// POST ai.php?action=widget        {prompt, brief?, context?, current?, data?, sources?} -> {html, title}
+// POST ai.php?action=widget_start  {boardId, panelId, prompt, linked?, brief?, context?, current?, data?, sources?} -> {job}
+// GET  ai.php?action=jobs          -> your widget builds, without their results
+// GET  ai.php?action=job&id=...    -> one build, with its result when done
+// POST ai.php?action=job_remove    {id}   stops a running build, or clears a finished one
 //
 // Keys are encrypted with libsodium using DRAGGLE_AI_SECRET from config.php
-// (never in the repository) and are never sent back to the browser. The
-// shared host stops a request after about 65 seconds, so provider calls give
-// up after 55. Widget builds take longer, so that action sends a space every
-// few seconds while it waits, which keeps the request alive for about 145
-// seconds (see aiKeepAliveStart). This file only needs the database and curl, so it can move to
-// another server on its own later.
+// (never in the repository) and are never sent back to the browser.
+//
+// Writing and images are answered in the request. Widgets can take many
+// minutes, so widget_start saves a job, starts "php ai.php widget-job <id>" to
+// do it, and answers straight away (see aiStartJob). The app asks for the
+// result later, from any device.
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/sync_lib.php';
 
@@ -29,7 +32,10 @@ const AI_HOURLY_LIMIT = 120;           // requests per user per hour
 const AI_KINDS = ['list', 'note', 'qna', 'continue', 'rewrite'];
 const AI_ASPECTS = ['1:1', '4:3', '3:4', '16:9', '9:16', '3:2', '2:3'];
 const AI_MAX_IMAGE_BYTES = 8388608;    // a source image sent for editing
-const AI_WIDGET_TIMEOUT = 130;         // the front server gives up at about 145 even with output
+const AI_WIDGET_TIMEOUT = 900;         // builds run in the background, so this only stops a stuck one
+const AI_JOB_STALE = 60;               // seconds without a sign of life before a build counts as stopped
+const AI_JOB_KEEP_DAYS = 14;           // results nobody used are deleted after this
+const AI_MAX_ACTIVE_JOBS = 4;          // builds running at once per user
 const AI_WIDGET_MAX_TOKENS = 32768;    // includes thinking for models that think
 const AI_MAX_WIDGET_BYTES = 400000;    // the panel limit is 512 KB
 const AI_JOBS = ['writing', 'image', 'widget'];
@@ -103,6 +109,34 @@ function aiEnsureSchema(PDO $db)
         INDEX idx_ai_usage_user (user_id, created_at)
     ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
     draggleMarkSchemaChecked('ai-v1');
+}
+
+// Widget builds. The request, prompt and result are encrypted like the keys,
+// because they can hold text from encrypted panels.
+function aiEnsureJobsSchema(PDO $db)
+{
+    if (draggleSchemaChecked('ai-jobs-v1')) {
+        return;
+    }
+    $db->exec("CREATE TABLE IF NOT EXISTS ai_jobs (
+        id CHAR(32) NOT NULL PRIMARY KEY,
+        user_id CHAR(36) NOT NULL,
+        board_id VARCHAR(64) NOT NULL,
+        panel_id VARCHAR(128) NOT NULL,
+        status VARCHAR(16) NOT NULL,
+        provider VARCHAR(16) NOT NULL,
+        model VARCHAR(100) NOT NULL,
+        linked TEXT NOT NULL,
+        prompt MEDIUMTEXT NOT NULL,
+        request LONGTEXT NULL,
+        result LONGTEXT NULL,
+        error TEXT NULL,
+        created_at DATETIME NOT NULL,
+        beat_at DATETIME NOT NULL,
+        finished_at DATETIME NULL,
+        INDEX idx_ai_jobs_user (user_id, created_at)
+    ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+    draggleMarkSchemaChecked('ai-jobs-v1');
 }
 
 // One HTTP call to a provider. Returns [status, decoded body or null, error text].
@@ -789,39 +823,18 @@ function aiWidgetTitle($html)
     return '';
 }
 
-// Long requests: answer 200 straight away and send a space every few seconds
-// while the provider works, so the front server doesn't drop the request.
-// Errors then go in the JSON body (the status can't change once sent).
-function aiKeepAliveStart()
-{
-    ignore_user_abort(false);
-    @set_time_limit(AI_WIDGET_TIMEOUT + 30);
-    while (ob_get_level() > 0) {
-        @ob_end_flush();
-    }
-    http_response_code(200);
-    header('Content-Type: application/json');
-    header('Cache-Control: no-store');
-    header('X-Accel-Buffering: no');
-    echo ' ';
-    @flush();
-}
-
-function aiKeepAliveEnd(array $payload)
-{
-    echo json_encode($payload);
-    @flush();
-    exit;
-}
-
-// One POST that may take a couple of minutes. Returns [status, decoded body or null, error, raw text].
-function aiHttpKeepAlive($url, array $headers, $body)
+// One POST that may take many minutes. Calls $tick every few seconds; the call
+// is abandoned when $tick returns false. Returns [status, decoded body or null, error].
+function aiHttpLong($url, array $headers, $body, callable $tick)
 {
     $c = curl_init($url);
     curl_setopt_array($c, [
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_TIMEOUT => AI_WIDGET_TIMEOUT,
         CURLOPT_CONNECTTIMEOUT => 10,
+        CURLOPT_TCP_KEEPALIVE => 1,   // nothing is sent while the model thinks
+        CURLOPT_TCP_KEEPIDLE => 30,
+        CURLOPT_TCP_KEEPINTVL => 30,
         CURLOPT_HTTPHEADER => $headers,
         CURLOPT_CUSTOMREQUEST => 'POST',
         CURLOPT_POSTFIELDS => json_encode($body),
@@ -830,6 +843,7 @@ function aiHttpKeepAlive($url, array $headers, $body)
     curl_multi_add_handle($mh, $c);
     $last = microtime(true);
     $code = CURLE_OK;
+    $stopped = false;
     do {
         $st = curl_multi_exec($mh, $running);
         if ($running) {
@@ -838,30 +852,31 @@ function aiHttpKeepAlive($url, array $headers, $body)
         while ($info = curl_multi_info_read($mh)) {
             $code = $info['result'];
         }
-        if (microtime(true) - $last >= 4) {
-            echo ' ';
-            @flush();
+        if ($running && microtime(true) - $last >= 4) {
             $last = microtime(true);
-            if (connection_aborted()) {
+            if (!$tick()) {
+                $stopped = true;
                 break;
             }
         }
     } while ($running && $st === CURLM_OK);
-    $text = curl_multi_getcontent($c);
+    $text = $stopped ? '' : curl_multi_getcontent($c);
     $status = (int) curl_getinfo($c, CURLINFO_HTTP_CODE);
     curl_multi_remove_handle($mh, $c);
     curl_multi_close($mh);
-    curl_close($c);
+    if ($stopped) {
+        return [0, null, 'Stopped.'];
+    }
     if ($code !== CURLE_OK || $text === null || $text === '') {
         $timedOut = $code === CURLE_OPERATION_TIMEDOUT;
-        return [0, null, $timedOut ? 'The model took too long (over 2 minutes). Try a faster model in AI settings, or ask for a simpler widget.' : 'Could not reach the AI provider.', ''];
+        return [0, null, $timedOut ? 'The model took over ' . (AI_WIDGET_TIMEOUT / 60) . ' minutes, so the build was stopped. Try a faster model in AI settings, or ask for a simpler widget.' : 'Could not reach the AI provider, or it dropped the connection. Please try again.'];
     }
     $json = json_decode($text, true);
-    return [$status, is_array($json) ? $json : null, '', $text];
+    return [$status, is_array($json) ? $json : null, ''];
 }
 
 // Returns [html text, error, input tokens, output tokens].
-function aiWidgetCall($provider, $model, $apiKey, $system, $user)
+function aiWidgetCall($provider, $model, $apiKey, $system, $user, callable $tick)
 {
     if ($provider === 'google') {
         $url = aiBase('google') . '/models/' . rawurlencode($model) . ':generateContent';
@@ -870,7 +885,7 @@ function aiWidgetCall($provider, $model, $apiKey, $system, $user)
             'contents' => [['role' => 'user', 'parts' => [['text' => $user]]]],
             'generationConfig' => ['maxOutputTokens' => AI_WIDGET_MAX_TOKENS],
         ];
-        [$status, $json, $err] = aiHttpKeepAlive($url, ['Content-Type: application/json', 'x-goog-api-key: ' . $apiKey], $body);
+        [$status, $json, $err] = aiHttpLong($url, ['Content-Type: application/json', 'x-goog-api-key: ' . $apiKey], $body, $tick);
         if ($err) {
             return [null, $err, 0, 0];
         }
@@ -904,7 +919,7 @@ function aiWidgetCall($provider, $model, $apiKey, $system, $user)
         ],
         'max_tokens' => AI_WIDGET_MAX_TOKENS,
     ];
-    [$status, $json, $err] = aiHttpKeepAlive(aiBase('xai') . '/chat/completions', ['Content-Type: application/json', 'Authorization: Bearer ' . $apiKey], $body);
+    [$status, $json, $err] = aiHttpLong(aiBase('xai') . '/chat/completions', ['Content-Type: application/json', 'Authorization: Bearer ' . $apiKey], $body, $tick);
     if ($err) {
         return [null, $err, 0, 0];
     }
@@ -922,6 +937,180 @@ function aiWidgetCall($provider, $model, $apiKey, $system, $user)
         return [null, 'Grok returned no widget.', $in, $out];
     }
     return [$text, '', $in, $out];
+}
+
+// ---- Widget builds in the background ---------------------------------------
+
+// Take a queued job. Only one caller can win.
+function aiClaimJob(PDO $db, $id)
+{
+    $stmt = $db->prepare("UPDATE ai_jobs SET status = 'running', beat_at = NOW() WHERE id = :id AND status = 'queued'");
+    $stmt->execute([':id' => $id]);
+    return $stmt->rowCount() === 1;
+}
+
+// Finish a job, unless it was stopped or given up on meanwhile.
+function aiFinishJob(PDO $db, $id, $result, $error)
+{
+    $db->prepare("UPDATE ai_jobs SET status = :s, request = NULL, result = :r, error = :e, finished_at = NOW() WHERE id = :id AND status = 'running'")
+        ->execute([':s' => $result !== null ? 'done' : 'error', ':r' => $result, ':e' => $error, ':id' => $id]);
+}
+
+// Do a claimed job.
+function aiRunJob(PDO $db, $id, $secret)
+{
+    ignore_user_abort(true);
+    @set_time_limit(0);
+    try {
+        $stmt = $db->prepare("SELECT * FROM ai_jobs WHERE id = :id");
+        $stmt->execute([':id' => $id]);
+        $job = $stmt->fetch();
+        if (!$job) {
+            return;
+        }
+        $keys = aiLoadKeys($db, $job['user_id']);
+        $apiKey = isset($keys[$job['provider']]) ? aiDecrypt($keys[$job['provider']]['enc_key'], $secret) : null;
+        $request = aiDecrypt($job['request'], $secret);
+        if ($apiKey === null || $request === null) {
+            aiFinishJob($db, $id, null, 'The saved key could not be read. Please add it again in AI settings.');
+            return;
+        }
+        // Show that the build is alive, and stop if the user removed it.
+        $tick = function () use ($db, $id) {
+            $db->prepare("UPDATE ai_jobs SET beat_at = NOW() WHERE id = :id AND status = 'running'")->execute([':id' => $id]);
+            $stmt = $db->prepare("SELECT 1 FROM ai_jobs WHERE id = :id AND status = 'running'");
+            $stmt->execute([':id' => $id]);
+            return (bool) $stmt->fetchColumn();
+        };
+        $t = microtime(true);
+        [$text, $err, $tokIn, $tokOut] = aiWidgetCall($job['provider'], $job['model'], $apiKey, aiWidgetSystemPrompt(), $request, $tick);
+        $ms = (int) ((microtime(true) - $t) * 1000);
+        $html = $text !== null ? aiWidgetHtml($text) : null;
+        if ($text !== null && $html === null) {
+            $err = 'The AI reply was not a widget Draggle could use. Please try again.';
+        }
+        if ($html !== null && strlen($html) > AI_MAX_WIDGET_BYTES) {
+            $html = null;
+            $err = 'The widget came back too big to save. Ask for something simpler.';
+        }
+        $db->prepare("INSERT INTO ai_usage (user_id, provider, model, kind, input_tokens, output_tokens, ms, ok) VALUES (:u, :p, :m, 'widget', :i, :o, :ms, :ok)")
+            ->execute([':u' => $job['user_id'], ':p' => $job['provider'], ':m' => $job['model'], ':i' => $tokIn, ':o' => $tokOut, ':ms' => $ms, ':ok' => $html !== null ? 1 : 0]);
+        if ($html === null) {
+            aiFinishJob($db, $id, null, $err);
+            return;
+        }
+        $result = json_encode([
+            'html' => $html,
+            'title' => aiWidgetTitle($html),
+            'provider' => $job['provider'],
+            'model' => $job['model'],
+            'usage' => ['input' => $tokIn, 'output' => $tokOut],
+            'ms' => $ms,
+        ], JSON_INVALID_UTF8_SUBSTITUTE);
+        aiFinishJob($db, $id, aiEncrypt($result, $secret), null);
+    } catch (Throwable $e) {
+        error_log('Draggle widget build failed: ' . $e->getMessage());
+        aiFinishJob($db, $id, null, 'Something went wrong on the server. Please try again.');
+    }
+}
+
+// Start a job in its own PHP process, which outlives the request and the web
+// server's time limits. Returns false if this server doesn't allow that.
+function aiSpawnJob(PDO $db, $id)
+{
+    if (!function_exists('exec')) {
+        return false;
+    }
+    $php = draggleConfig('PHP_BIN', PHP_SAPI === 'cli-server' ? PHP_BINARY : PHP_BINDIR . '/php');
+    @exec('nohup ' . escapeshellarg($php) . ' ' . escapeshellarg(__FILE__) . ' widget-job ' . escapeshellarg($id) . ' > /dev/null 2>&1 < /dev/null &');
+    // It starts by claiming the job, normally within a fraction of a second.
+    $stmt = $db->prepare("SELECT status FROM ai_jobs WHERE id = :id");
+    for ($i = 0; $i < 30; $i++) {
+        usleep(100000);
+        $stmt->execute([':id' => $id]);
+        if ($stmt->fetchColumn() !== 'queued') {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Answer the browser, then make sure the job runs: in its own process, or
+// failing that in this one after the answer has gone.
+function aiStartJob(PDO $db, $id, $secret, array $payload)
+{
+    if (aiSpawnJob($db, $id) || !aiClaimJob($db, $id)) {
+        aiAnswerEarly($payload);
+        exit;
+    }
+    aiAnswerEarly($payload);
+    aiRunJob($db, $id, $secret);
+    exit;
+}
+
+function aiAnswerEarly(array $payload)
+{
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        session_write_close();
+    }
+    ignore_user_abort(true);
+    $json = json_encode($payload);
+    http_response_code(200);
+    header('Content-Type: application/json');
+    header('Cache-Control: no-store');
+    header('Content-Length: ' . strlen($json));
+    echo $json;
+    if (function_exists('fastcgi_finish_request')) {
+        fastcgi_finish_request();
+        return;
+    }
+    while (ob_get_level() > 0) {
+        @ob_end_flush();
+    }
+    @flush();
+}
+
+// A build whose process died (a server restart, say) would look busy for ever.
+function aiExpireJobs(PDO $db, $userId)
+{
+    $db->prepare("UPDATE ai_jobs SET status = 'error', request = NULL, finished_at = NOW(), error = 'The server stopped this build before it finished. Please try again.'
+        WHERE user_id = :u AND status IN ('queued', 'running') AND beat_at < NOW() - INTERVAL " . AI_JOB_STALE . " SECOND")->execute([':u' => $userId]);
+    $db->exec("DELETE FROM ai_jobs WHERE finished_at < NOW() - INTERVAL " . AI_JOB_KEEP_DAYS . " DAY");
+}
+
+function aiJobView(array $row, $secret)
+{
+    return [
+        'id' => $row['id'],
+        'boardId' => $row['board_id'],
+        'panelId' => $row['panel_id'],
+        'status' => $row['status'] === 'queued' ? 'running' : $row['status'],
+        'prompt' => (string) aiDecrypt($row['prompt'], $secret),
+        'linked' => json_decode($row['linked'], true) ?: [],
+        'model' => $row['model'],
+        'error' => $row['error'],
+        'seconds' => (int) $row['seconds'],
+    ];
+}
+
+const AI_JOB_COLUMNS = "id, board_id, panel_id, status, prompt, linked, model, error, TIMESTAMPDIFF(SECOND, created_at, COALESCE(finished_at, NOW())) AS seconds";
+
+function aiLoadJob(PDO $db, $userId, $id, $extra = '')
+{
+    $stmt = $db->prepare('SELECT ' . AI_JOB_COLUMNS . $extra . ' FROM ai_jobs WHERE id = :id AND user_id = :u');
+    $stmt->execute([':id' => $id, ':u' => $userId]);
+    return $stmt->fetch() ?: null;
+}
+
+if (PHP_SAPI === 'cli') {
+    // Started by aiSpawnJob.
+    if (($argv[1] ?? '') === 'widget-job' && isset($argv[2]) && aiSecret()) {
+        $db = getDb();
+        if (aiClaimJob($db, $argv[2])) {
+            aiRunJob($db, $argv[2], aiSecret());
+        }
+    }
+    exit;
 }
 
 // ---- Request handling -----------------------------------------------------
@@ -942,6 +1131,26 @@ $uid = $user['id'];
 
 if ($action === 'status') {
     syncRespond(200, aiStatus($db, $uid, $secret));
+}
+if ($action === 'jobs' || $action === 'job') {
+    aiEnsureJobsSchema($db);
+    aiExpireJobs($db, $uid);
+    if ($action === 'jobs') {
+        $stmt = $db->prepare('SELECT ' . AI_JOB_COLUMNS . ' FROM ai_jobs WHERE user_id = :u ORDER BY created_at DESC, id LIMIT 100');
+        $stmt->execute([':u' => $uid]);
+        syncRespond(200, ['jobs' => array_map(function ($row) use ($secret) {
+            return aiJobView($row, $secret);
+        }, $stmt->fetchAll())]);
+    }
+    $row = aiLoadJob($db, $uid, (string) ($_GET['id'] ?? ''), ', result');
+    if (!$row) {
+        syncRespond(404, ['error' => 'That widget build is no longer there.']);
+    }
+    $result = $row['status'] === 'done' ? json_decode((string) aiDecrypt($row['result'], $secret), true) : null;
+    if ($row['status'] === 'done' && !$result) {
+        syncRespond(500, ['error' => 'The finished widget could not be read. Please build it again.']);
+    }
+    syncRespond(200, ['job' => aiJobView($row, $secret), 'result' => $result]);
 }
 if ($method !== 'POST') {
     syncRespond(405, ['error' => 'Method not allowed']);
@@ -1104,7 +1313,24 @@ if ($action === 'image') {
     syncRespond(200, ['image' => ['mime' => $mime, 'data' => $data], 'provider' => $provider, 'model' => $model]);
 }
 
+if ($action === 'job_remove') {
+    aiEnsureJobsSchema($db);
+    // A running build notices within a few seconds and stops.
+    $db->prepare("DELETE FROM ai_jobs WHERE id = :id AND user_id = :u")->execute([':id' => (string) ($in['id'] ?? ''), ':u' => $uid]);
+    syncRespond(200, ['ok' => true]);
+}
+
 if ($action === 'widget') {
+    // Tabs opened before background builds existed.
+    syncRespond(409, ['error' => 'Draggle has been updated. Reload the page to build widgets.']);
+}
+
+if ($action === 'widget_start') {
+    $boardId = $in['boardId'] ?? null;
+    $panelId = $in['panelId'] ?? null;
+    if (!syncValidId($boardId, 64) || !syncValidId($panelId)) {
+        syncRespond(400, ['error' => 'Unknown panel']);
+    }
     $prompt = trim((string) ($in['prompt'] ?? ''));
     if ($prompt === '') {
         syncRespond(400, ['error' => 'Describe the widget first.']);
@@ -1133,34 +1359,26 @@ if ($action === 'widget') {
     if ($apiKey === null) {
         syncRespond(500, ['error' => 'The saved key could not be read. Please add it again in AI settings.', 'needsKey' => true]);
     }
-    // Release the session lock (if any) before the long wait.
-    if (session_status() === PHP_SESSION_ACTIVE) {
-        session_write_close();
+    aiEnsureJobsSchema($db);
+    aiExpireJobs($db, $uid);
+    $stmt = $db->prepare("SELECT panel_id FROM ai_jobs WHERE user_id = :u AND status IN ('queued', 'running')");
+    $stmt->execute([':u' => $uid]);
+    $active = $stmt->fetchAll(PDO::FETCH_COLUMN);
+    if (in_array($panelId, $active, true)) {
+        syncRespond(409, ['error' => 'This widget is already being built.']);
     }
-    aiKeepAliveStart();
-    $t = microtime(true);
-    [$text, $err, $tokIn, $tokOut] = aiWidgetCall($provider, $model, $apiKey, aiWidgetSystemPrompt(), $user_msg);
-    $html = $text !== null ? aiWidgetHtml($text) : null;
-    if ($text !== null && $html === null) {
-        $err = 'The AI reply was not a widget Draggle could use. Please try again.';
+    if (count($active) >= AI_MAX_ACTIVE_JOBS) {
+        syncRespond(429, ['error' => AI_MAX_ACTIVE_JOBS . ' widgets are already being built. Wait for one to finish, or stop one.']);
     }
-    if ($html !== null && strlen($html) > AI_MAX_WIDGET_BYTES) {
-        $html = null;
-        $err = 'The widget came back too big to save. Ask for something simpler.';
-    }
-    $db->prepare("INSERT INTO ai_usage (user_id, provider, model, kind, input_tokens, output_tokens, ms, ok) VALUES (:u, :p, :m, 'widget', :i, :o, :ms, :ok)")
-        ->execute([':u' => $uid, ':p' => $provider, ':m' => mb_substr($model, 0, 100), ':i' => $tokIn, ':o' => $tokOut, ':ms' => (int) ((microtime(true) - $t) * 1000), ':ok' => $html !== null ? 1 : 0]);
-    if ($html === null) {
-        aiKeepAliveEnd(['error' => $err]);
-    }
-    aiKeepAliveEnd([
-        'html' => $html,
-        'title' => aiWidgetTitle($html),
-        'provider' => $provider,
-        'model' => $model,
-        'usage' => ['input' => $tokIn, 'output' => $tokOut],
-        'ms' => (int) ((microtime(true) - $t) * 1000),
-    ]);
+    // A new build replaces the panel's earlier result.
+    $db->prepare("DELETE FROM ai_jobs WHERE user_id = :u AND panel_id = :p")->execute([':u' => $uid, ':p' => $panelId]);
+    $linked = array_values(array_filter(is_array($in['linked'] ?? null) ? array_slice($in['linked'], 0, 50) : [], 'syncValidId'));
+    $id = bin2hex(random_bytes(16));
+    $db->prepare("INSERT INTO ai_jobs (id, user_id, board_id, panel_id, status, provider, model, linked, prompt, request, created_at, beat_at)
+        VALUES (:id, :u, :b, :p, 'queued', :pr, :m, :l, :t, :r, NOW(), NOW())")
+        ->execute([':id' => $id, ':u' => $uid, ':b' => $boardId, ':p' => $panelId, ':pr' => $provider, ':m' => mb_substr($model, 0, 100),
+            ':l' => json_encode($linked), ':t' => aiEncrypt($prompt, $secret), ':r' => aiEncrypt($user_msg, $secret)]);
+    aiStartJob($db, $id, $secret, ['job' => aiJobView(aiLoadJob($db, $uid, $id), $secret)]);
 }
 
 syncRespond(400, ['error' => 'Unknown action']);

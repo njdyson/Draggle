@@ -261,8 +261,8 @@ export function AiSettingsDialog({ close }: { close: () => void }) {
               </select>
             </label>
             <p className="muted small">
-              Used to build and change widgets, which are small programs, so stronger coding models do better here. A build must finish within about two minutes on this
-              server, so very slow models may time out.
+              Used to build and change widgets, which are small programs, so stronger coding models do better here. Builds run in
+              the background for up to 15 minutes, so slower models are fine and you can close Draggle while one runs.
             </p>
           </>
         )}
