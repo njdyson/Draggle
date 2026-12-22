@@ -6,11 +6,35 @@ GitHub is the source of truth. Pushes to `main` run **Deploy**, which tests and 
 - A small job on the VPS usually picks up the published build within a minute. Compare [the live revision](https://draggle.app/deploy-version.txt) with the commit on `main`.
 - The installer leaves `config.php`, the database, uploads, and backups alone. It preserves previous asset URLs and installs the new index last. If its HTTPS smoke checks fail, it restores the files it just changed.
 - To roll back source, revert the bad change on `main` and wait for the new build. In an emergency, an administrator can pause the VPS polling job before changing files manually.
-- The production database backup runs directly on the VPS each night. The old shared-host **Database backup** GitHub workflow is not the production backup.
+- The production database is backed up on the VPS each night, with an encrypted copy in Google Drive. See [Backups](#backups).
 
 ## VPS setup
 
 Install `.github/scripts/deploy_vps.py` outside the web root at `/var/www/vhosts/psybob.uk/draggle.app/bin/deploy-vps.py`, owned by the subscription user. Run it as that user with `python3 ... pull --dry-run` before enabling the polling job. Keep support logs and deployment state outside `public/`.
+
+## Backups
+
+At 03:45 UTC the VPS runs `ops/backup/backup_offsite.py`, installed in the `bin/` folder beside `public/`. It:
+
+1. runs `backup-cli.php`, which writes `backups/draggle-*.sql.gz` (30 days kept on the VPS) and checks the file is complete;
+2. packs that dump with `config.php` and the other private settings files, and encrypts the bundle with the passphrase in `backup-offsite.json`;
+3. sends the encrypted file to a small Google Apps Script (`ops/backup/google-drive/`), which stores it in the Drive folder "Draggle backups" and keeps 30 days.
+
+The Apps Script emails its owner if the VPS reports a failure. It also checks every morning that a new file arrived, so a VPS that is down or has stopped running backups raises an alert too. Uploaded images are not backed up.
+
+**The passphrase must also be kept somewhere other than the VPS.** Without it the Drive copies cannot be opened.
+
+To set it up: create a script at script.google.com with the two files in `ops/backup/google-drive/`, run `setup` once, and deploy it as a web app (execute as you, access for anyone). On the VPS run `python3 bin/backup_offsite.py init WEB_APP_URL`, which creates the passphrase and pairs with the script, then `python3 bin/backup_offsite.py run`, and schedule `run` in cron. The first sender to contact the web app becomes the only one it accepts; run `resetPairing` in the script to pair again.
+
+To restore, download a `.tar.gz.enc` file from Drive and run:
+
+```
+openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in FILE.tar.gz.enc -out backup.tar.gz
+tar -xzf backup.tar.gz
+gunzip -c draggle-*.sql.gz | mysql --default-character-set=utf8mb4 SCRATCH_DATABASE
+```
+
+It asks for the passphrase. The dump replaces any tables of the same name, so load it into an empty database first and check it before pointing `config.php` at it.
 
 ## The app
 

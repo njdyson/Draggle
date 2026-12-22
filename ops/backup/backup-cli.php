@@ -1,28 +1,16 @@
 <?php
-// Database backup endpoint, called nightly by .github/workflows/backup.yml.
-// Writes a gzipped SQL dump to ~/backups (outside the web root) and returns
-// only a summary. Needs DRAGGLE_BACKUP_TOKEN in config.php; without it, or
-// with a wrong token, it behaves as if it does not exist.
-require_once __DIR__ . '/db.php';
-
-header('Content-Type: application/json');
-header('Cache-Control: no-store');
-
-$expected = draggleConfig('BACKUP_TOKEN');
-$given = $_SERVER['HTTP_X_BACKUP_TOKEN'] ?? '';
-if ($_SERVER['REQUEST_METHOD'] !== 'POST' || $expected === '' || !hash_equals($expected, $given)) {
-    http_response_code(404);
-    echo json_encode(['error' => 'Not found']);
-    exit;
-}
+// Writes a gzipped SQL dump to backups/ (outside the web root) and prints a
+// JSON summary. Installed on the VPS as bin/backup-cli.php and run each night
+// by backup_offsite.py. It only runs from the command line.
+if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
+require_once dirname(__DIR__) . '/public/db.php';
 
 @set_time_limit(230);
 $keepDays = 30;
 $dir = dirname(__DIR__) . '/backups';
 if (!is_dir($dir) && !mkdir($dir, 0700, true)) {
-    http_response_code(500);
     echo json_encode(['error' => 'Cannot create backup folder']);
-    exit;
+    exit(1);
 }
 
 $db = getDb();
@@ -30,9 +18,8 @@ $name = 'draggle-' . gmdate('Ymd-His') . '.sql.gz';
 $tmp = $dir . '/.' . $name . '.part';
 $gz = gzopen($tmp, 'wb6');
 if (!$gz) {
-    http_response_code(500);
     echo json_encode(['error' => 'Cannot open backup file']);
-    exit;
+    exit(1);
 }
 
 $out = function ($s) use ($gz) { gzwrite($gz, $s); };
@@ -79,9 +66,8 @@ try {
     }
     gzclose($gz);
     @unlink($tmp);
-    http_response_code(500);
     echo json_encode(['error' => 'Backup failed']);
-    exit;
+    exit(1);
 }
 $out("SET FOREIGN_KEY_CHECKS=1;\n-- End of backup\n");
 gzclose($gz);
