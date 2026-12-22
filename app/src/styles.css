@@ -2043,7 +2043,55 @@ li:has(.editable:focus) > .todo-row > .row-actions,
 body:has(.panel.dragging) .widget-frame iframe {
   pointer-events: none;
 }
+.widget-job,
+.widget-building {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+}
+.widget-job {
+  padding: 4px 4px 6px 8px;
+  font-size: 13px;
+}
+.widget-job button.primary {
+  color: var(--accent);
+  font-weight: 600;
+}
+.widget-job-text,
+.widget-building > div {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.widget-building {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.widget-spinner {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid var(--line);
+  border-top-color: var(--accent);
+  animation: widget-spin 0.9s linear infinite;
+}
+@keyframes widget-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .widget-spinner {
+    animation-duration: 4s;
+  }
+}
 .widget-empty {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
   justify-content: center;
   align-items: flex-start;
   gap: 10px;

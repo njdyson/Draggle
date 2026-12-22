@@ -42,6 +42,10 @@ It asks for the passphrase. The dump replaces any tables of the same name, so lo
 - It saves through `sync.php`, which applies small operations under a row lock with revisions. Boards in format 2 (see `app/src/format2.ts`) can only be saved this way; `board.php` refuses whole-board saves to them.
 - The old jQuery app is in `legacy/` for reference and is not deployed.
 
+## Widget builds
+
+AI widget builds run in the background: `ai.php` starts itself with `PHP_BINDIR/php ai.php widget-job <id>`, so a build outlives the request and the web server's time limits (up to 15 minutes). There is nothing to install. If the server doesn't allow `exec`, the web process carries on with the build after answering, and PHP-FPM's `request_terminate_timeout` then applies. Set `DRAGGLE_PHP_BIN` in `config.php` if the command-line PHP is somewhere else. Builds are kept, encrypted, in the `ai_jobs` table until they are used or discarded, or for 14 days.
+
 ## Tests
 
 The Tests workflow runs on every pull request:

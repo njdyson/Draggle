@@ -5,11 +5,13 @@ import { Login } from './ui/Login';
 import { Canvas, fitToWindow } from './ui/Canvas';
 import { MobileList, useMobile } from './ui/Mobile';
 import { Toolbar } from './ui/Toolbar';
-import { Notices } from './ui/Notices';
+import { Notices, toast } from './ui/Notices';
 import { api } from './api';
 import { convertStrays } from './upgrade';
-import { AiHost } from './ui/AiDialogs';
-import { useAi } from './ai';
+import { AiHost, openAiGenerate, useAiUi } from './ui/AiDialogs';
+import { useAi, type WidgetJob } from './ai';
+import { watchWidgetJobs } from './widgetJobs';
+import { decryptedView, isEncrypted } from './crypto';
 
 function useNarrow() {
   const q = '(max-width: 800px)';
@@ -21,6 +23,21 @@ function useNarrow() {
     return () => m.removeEventListener('change', on);
   }, []);
   return narrow;
+}
+
+function announceWidget(job: WidgetJob) {
+  const { board, boards } = useApp.getState();
+  const what = job.status === 'done' ? 'A widget is ready' : 'A widget build didn’t finish';
+  if (job.boardId !== board.boardId) {
+    const other = boards.find((b) => b.id === job.boardId);
+    if (other) toast(`${what} on “${other.title || 'another board'}”.`, { label: 'Open board', run: () => void openBoard(job.boardId) });
+    return;
+  }
+  if (useAiUi.getState().generateFor === job.panelId) return; // its dialog is open
+  const panel = board.local?.panels[job.panelId];
+  // An encrypted panel has to be unlocked before its dialog can open.
+  const locked = !!panel && isEncrypted(panel) && !decryptedView(panel);
+  toast(`${what}${panel?.title ? ` in “${panel.title}”` : ''}.`, panel && !locked ? { label: job.status === 'done' ? 'Review' : 'Details', run: () => openAiGenerate(job.panelId) } : undefined);
 }
 
 export function App() {
@@ -48,6 +65,14 @@ export function App() {
       if (id) await openBoard(id);
     })();
   }, [me]);
+
+  // Widgets being built on the server: say when one is ready.
+  // Waits for the first board, so it knows which board is on screen.
+  const [opened, setOpened] = useState(false);
+  useEffect(() => {
+    if (board.local) setOpened(true);
+  }, [board.local]);
+  useEffect(() => (me && opened ? watchWidgetJobs(announceWidget) : undefined), [me, opened]);
 
   // Load this device's zoom and pan when a board opens; fit it the first time.
   useEffect(() => {

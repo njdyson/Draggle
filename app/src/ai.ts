@@ -27,6 +27,8 @@ export type AiTextKind = AiKind | 'continue' | 'rewrite';
 export type AiImageReply = { image: { mime: string; data: string }; provider: AiProvider; model: string };
 export type AiResult = { title: string; items?: { text?: string; description?: string; question?: string; answer?: string }[]; html?: string };
 export type AiWidgetReply = { html: string; title: string; provider: AiProvider; model: string; usage: { input: number; output: number }; ms?: number };
+// A widget being built, or built, on the server.
+export type WidgetJob = { id: string; boardId: string; panelId: string; status: 'running' | 'done' | 'error'; prompt: string; linked: string[]; model: string; error: string | null; seconds: number };
 export type AiReply = { result: AiResult; provider: AiProvider; model: string; usage: { input: number; output: number } };
 
 export class AiError extends Error {
@@ -35,7 +37,7 @@ export class AiError extends Error {
   }
 }
 
-async function call<T>(action: string, body?: unknown): Promise<T> {
+async function call<T>(action: string, body?: unknown, query = ''): Promise<T> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   const token = getToken();
   if (token) {
@@ -44,7 +46,7 @@ async function call<T>(action: string, body?: unknown): Promise<T> {
   }
   let res: Response;
   try {
-    res = await fetch(`${API}ai.php?action=${action}`, {
+    res = await fetch(`${API}ai.php?action=${action}${query}`, {
       method: body === undefined ? 'GET' : 'POST',
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -54,8 +56,6 @@ async function call<T>(action: string, body?: unknown): Promise<T> {
     throw new AiError('Could not reach Draggle. Check your connection.');
   }
   const json = (await res.json().catch(() => ({}))) as T & { error?: string; needsKey?: boolean };
-  // Long requests (widgets) answer 200 at once and report errors in the body.
-  if (res.ok && json.error) throw new AiError(json.error, !!json.needsKey);
   if (!res.ok) {
     if (res.status === 504 || (res.status === 500 && !json.error)) throw new AiError('The request took too long for the server. Try a shorter request or less context.');
     throw new AiError(json.error || `AI request failed (${res.status})`, !!json.needsKey);
@@ -91,7 +91,20 @@ export const aiApi = {
     selection?: string;
   }) => call<AiReply>('generate', req),
   image: (req: { prompt: string; aspect: string; brief?: string; source?: { mime: string; data: string } }) => call<AiImageReply>('image', req),
-  widget: (req: { prompt: string; brief?: string; context?: { title: string; text: string }[]; current?: string; data?: unknown; sources?: string }) => call<AiWidgetReply>('widget', req),
+  widgetStart: (req: {
+    boardId: string;
+    panelId: string;
+    linked: string[];
+    prompt: string;
+    brief?: string;
+    context?: { title: string; text: string }[];
+    current?: string;
+    data?: unknown;
+    sources?: string;
+  }) => call<{ job: WidgetJob }>('widget_start', req),
+  widgetJobs: () => call<{ jobs: WidgetJob[] }>('jobs'),
+  widgetResult: (id: string) => call<{ job: WidgetJob; result: AiWidgetReply | null }>('job', undefined, `&id=${encodeURIComponent(id)}`),
+  widgetRemove: (id: string) => call<{ ok: boolean }>('job_remove', { id }),
 };
 
 export function hasKey(s: AiStatus | null): boolean {

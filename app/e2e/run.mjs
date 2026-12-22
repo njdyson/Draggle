@@ -1107,8 +1107,78 @@ if (process.env.E2E_AI) {
     assert.ok(text.includes('<current_widget>') && text.includes('<current_data>\n{"count":3}'));
     await dlg2.getByTestId('ai-use-widget').click();
     await frame.getByText('Count: 3').waitFor();
-    await page.locator('.notice').getByText('Undo').click();
+    await page.locator('.notice').filter({ hasText: 'Widget updated' }).getByText('Undo').click();
     await saved(page);
+  });
+
+  await test('A widget keeps building with the app closed, and another device can pick it up', async (newPage) => {
+    const page = await newPage();
+    const email = await register(page);
+    await api(page, 'POST', '/ai.php?action=save_key', { provider: 'google', key: 'test-google-key' });
+    await page.reload();
+    await saved(page);
+    const panel = await addPanel(page, 'Widget');
+    await panel.getByTestId('widget-build-ai').click();
+    await page.getByTestId('ai-prompt').fill('A SLOW click counter');
+    await page.getByTestId('ai-run').click();
+    await page.getByTestId('widget-building').getByText('Building…').waitFor();
+    await saved(page);
+    await page.context().close();
+
+    const phone = await newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    await login(phone, email);
+    await phone.locator('.mobile-item').getByText('Building…').waitFor();
+    await phone.locator('.mobile-item').getByText('Ready to review').waitFor({ timeout: 25000 });
+    await phone.locator('.notice').getByRole('button', { name: 'Review' }).click();
+    const dlg = phone.getByTestId('ai-widget');
+    assert.equal(await dlg.getByTestId('ai-prompt').inputValue(), 'A SLOW click counter');
+    await dlg.getByTestId('ai-preview').frameLocator('iframe').getByText('Count: 0').waitFor();
+    // Deciding later keeps the result, also after a reload.
+    await dlg.getByTestId('widget-dialog-close').click();
+    await phone.reload();
+    await phone.locator('.mobile-item').click();
+    await phone.getByTestId('widget-job-open').click();
+    await phone.getByTestId('ai-use-widget').click();
+    await phone.locator('.mobile-panel').frameLocator('iframe').getByText('Count: 0').waitFor();
+    await saved(phone);
+    await phone.waitForFunction(() => !document.querySelector('[data-testid=widget-job]'));
+    assert.deepEqual((await api(phone, 'GET', '/ai.php?action=jobs')).body.jobs, []);
+  });
+
+  await test('A widget build can be stopped, and a failed one says why', async (newPage) => {
+    const page = await newPage();
+    await register(page);
+    await api(page, 'POST', '/ai.php?action=save_key', { provider: 'google', key: 'test-google-key' });
+    await page.reload();
+    await saved(page);
+    const panel = await addPanel(page, 'Widget');
+    await panel.getByTestId('widget-build-ai').click();
+    const dlg = page.getByTestId('ai-widget');
+    await dlg.getByTestId('ai-prompt').fill('SLOW');
+    await dlg.getByTestId('ai-run').click();
+    const { boardId, panelId, id } = await page.waitForFunction(async () => {
+      const r = await fetch('/ai.php?action=jobs', { headers: { Authorization: `Bearer ${localStorage.getItem('authToken')}` } });
+      return (await r.json()).jobs[0];
+    }).then((h) => h.jsonValue());
+    const again = await api(page, 'POST', '/ai.php?action=widget_start', { boardId, panelId, prompt: 'x' });
+    assert.equal(again.status, 409);
+    // Someone else can't see or stop it.
+    const other = await newPage();
+    await register(other);
+    assert.equal((await api(other, 'GET', `/ai.php?action=job&id=${id}`)).status, 404);
+    await api(other, 'POST', '/ai.php?action=job_remove', { id });
+    assert.equal((await api(page, 'GET', `/ai.php?action=job&id=${id}`)).body.job.status, 'running');
+
+    await dlg.getByTestId('widget-stop').click();
+    await dlg.getByTestId('widget-building').waitFor({ state: 'detached' });
+    await dlg.getByTestId('ai-prompt').fill('BROKEN');
+    await dlg.getByTestId('ai-run').click();
+    await dlg.getByText('Model overloaded').waitFor({ timeout: 15000 });
+    await dlg.getByTestId('widget-dialog-close').click();
+    const bar = panel.getByTestId('widget-job');
+    await bar.getByText('The build didn’t finish').waitFor();
+    await bar.getByRole('button', { name: 'Dismiss' }).click();
+    await panel.getByTestId('widget-build-ai').waitFor();
   });
 
   await test('Widgets can be pasted as HTML without AI and keep their data', async (newPage) => {
