@@ -16,7 +16,9 @@ type Draft = { doc?: JSONContent; html?: string };
 export type NoteDraftReader = () => Draft;
 const pending = new Set<string>();
 
-function send(panel: Panel, getDraft: () => Draft, encrypted: boolean, onFinish: () => void): boolean {
+// ref names this note to Operator, so sending it again updates the same note
+// there instead of adding another.
+function send(panel: Panel, ref: string, getDraft: () => Draft, encrypted: boolean, onFinish: () => void): boolean {
   if (encrypted && !window.confirm('Send an unencrypted copy of this note to Operator? Your original will stay encrypted in Draggle.')) return false;
 
   const draft = getDraft();
@@ -45,10 +47,13 @@ function send(panel: Panel, getDraft: () => Draft, encrypted: boolean, onFinish:
     if (data?.channel !== CHANNEL || data?.nonce !== nonce) return;
     if (data.type === 'ready' && !delivered) {
       delivered = true;
-      popup.postMessage({ channel: CHANNEL, nonce, type: 'note', title, markdown }, ORIGIN);
+      popup.postMessage({ channel: CHANNEL, nonce, type: 'note', title, markdown, ref }, ORIGIN);
     } else if (data.type === 'saved' && delivered) {
       finish();
       toast('Note copied to Operator.');
+    } else if (data.type === 'updated' && delivered) {
+      finish();
+      toast('Note updated in Operator.');
     } else if (data.type === 'failed' && delivered) {
       finish();
       toast('Operator couldn’t confirm the copy. Check Operator before trying again.');
@@ -86,7 +91,7 @@ export function SendToOperatorItem({ panel, getDraft, close }: ActionProps) {
     const board = useApp.getState().board;
     const raw = board.local?.panels[panel.id];
     if (board.boardId !== boardId || !raw) return;
-    const started = send(panel, getDraft, isEncrypted(raw), () => pending.delete(key));
+    const started = send(panel, `${boardId}/${panel.id}`, getDraft, isEncrypted(raw), () => pending.delete(key));
     if (started) pending.add(key);
     close();
   };

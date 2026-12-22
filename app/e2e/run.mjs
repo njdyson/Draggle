@@ -162,7 +162,9 @@ async function checkOperatorMenu(page, shell, text) {
   assert.equal(calls.length, 2, 'one popup and one message despite repeated ready events');
   const url = new URL(calls[0].url);
   assert.equal(url.origin + url.pathname, 'https://operator.psybob.uk/import/draggle');
-  assert.deepEqual(calls[1], { origin: url.origin, payload: {
+  const { ref, ...payload } = calls[1].payload;
+  assert.match(ref, /^[^/]+\/[^/]+$/, 'names the note, so sending it again updates the same one');
+  assert.deepEqual({ origin: calls[1].origin, payload }, { origin: url.origin, payload: {
     channel: 'draggle-to-operator/v1', nonce: url.hash.slice(1), type: 'note', title: 'Menu note', markdown: text,
   }});
   assert.equal(await action.count(), 0, 'menu closes after sending');
