@@ -759,10 +759,29 @@ function syncApplyOp(array &$data, array $op, array &$ctx)
             }
             $moved = $fromTodos[$pos];
             array_splice($fromTodos, $pos, 1);
+            $toTodos = $fIdx === $tIdx ? $fromTodos : array_values($data['items'][$tIdx]['todos']);
+            if (isset($op['intoItemId'])) {
+                // The item becomes a subitem. Lists are two levels deep, so
+                // its own subitems follow it (nestTodo in app/src/board.ts).
+                $into = -1;
+                foreach ($toTodos as $i => $t) {
+                    if (($t['id'] ?? null) === $op['intoItemId']) {
+                        $into = $i;
+                        break;
+                    }
+                }
+                if ($into < 0) {
+                    return syncReject('missing');
+                }
+                $movedSubs = is_array($moved['subtasks'] ?? null) ? array_values($moved['subtasks']) : [];
+                unset($moved['subtasks']);
+                $intoSubs = is_array($toTodos[$into]['subtasks'] ?? null) ? array_values($toTodos[$into]['subtasks']) : [];
+                $toTodos[$into]['subtasks'] = array_merge($intoSubs, [$moved], $movedSubs);
+            } else {
+                $at = isset($op['toIndex']) && is_int($op['toIndex']) ? max(0, min(count($toTodos), $op['toIndex'])) : count($toTodos);
+                array_splice($toTodos, $at, 0, [$moved]);
+            }
             $data['items'][$fIdx]['todos'] = $fromTodos;
-            $toTodos = array_values($data['items'][$tIdx]['todos']);
-            $at = isset($op['toIndex']) && is_int($op['toIndex']) ? max(0, min(count($toTodos), $op['toIndex'])) : count($toTodos);
-            array_splice($toTodos, $at, 0, [$moved]);
             $data['items'][$tIdx]['todos'] = $toTodos;
             syncStamp($data['items'][$fIdx], $rev, 'content', ['todos'], $ctx['clientId']);
             syncStamp($data['items'][$tIdx], $rev, 'content', ['todos'], $ctx['clientId']);
