@@ -112,6 +112,71 @@ await test('edits save and survive a reload', async (newPage) => {
   assert.equal(await page.locator('.panel input[type=checkbox]').first().isChecked(), true);
 });
 
+await test('holding a list item over another makes it a subitem', async (newPage) => {
+  const page = await newPage();
+  await register(page);
+  await addPanel(page, 'List');
+  const list = page.locator('.panel').nth(0);
+  for (const t of ['Alpha', 'Bravo', 'Charlie', 'Delta']) await addTodo(list, t);
+  const row = (p, text) => p.locator('.todo-row').filter({ hasText: text });
+  // Picks a row up by its blank right side and takes it to another row.
+  const dragTo = async (from, to, part) => {
+    const a = await from.boundingBox();
+    await page.mouse.move(a.x + a.width * 0.6, a.y + a.height / 2);
+    await page.mouse.down();
+    const b = await to.boundingBox();
+    await page.mouse.move(b.x + b.width * 0.5, b.y + b.height * part, { steps: 6 });
+    // Playwright sends dragover only for a move that stays on one element.
+    await page.mouse.move(b.x + b.width * 0.5 + 2, b.y + b.height * part);
+  };
+  const tree = async (i) => {
+    await saved(page);
+    return (await boardJson(page)).items[i].todos.map((t) => [t.text, ...(t.subtasks || []).map((s) => s.text)].join('>'));
+  };
+
+  // A quick drop still reorders.
+  await dragTo(row(list, 'Delta'), row(list, 'Bravo'), 0.6);
+  assert.equal(await page.locator('.nest-into').count(), 0);
+  await page.mouse.up();
+  assert.deepEqual(await tree(0), ['Alpha', 'Delta', 'Bravo', 'Charlie']);
+
+  // So does a slow one on the top edge.
+  await dragTo(row(list, 'Charlie'), row(list, 'Delta'), 0.1);
+  await page.waitForTimeout(1000);
+  assert.equal(await page.locator('.nest-into').count(), 0);
+  await page.mouse.up();
+  assert.deepEqual(await tree(0), ['Alpha', 'Charlie', 'Delta', 'Bravo']);
+
+  // Holding nests, and an item over itself does nothing.
+  await dragTo(row(list, 'Bravo'), row(list, 'Alpha'), 0.6);
+  await page.locator('.nest-into').waitFor({ timeout: 2000 });
+  if (process.env.E2E_SHOT) await page.screenshot({ path: process.env.E2E_SHOT });
+  await page.mouse.up();
+  assert.equal(await page.locator('.nest-into, .drop-before').count(), 0);
+  assert.deepEqual(await tree(0), ['Alpha>Bravo', 'Charlie', 'Delta']);
+  await dragTo(row(list, 'Delta'), row(list, 'Delta'), 0.6);
+  await page.waitForTimeout(1000);
+  assert.equal(await page.locator('.nest-into').count(), 0);
+  await page.mouse.up();
+
+  // An item with subitems keeps them, on the same level, in another list too.
+  const other = await addPanel(page, 'List');
+  const head = await other.locator('.grip').boundingBox();
+  await page.mouse.move(head.x + 5, head.y + 5);
+  await page.mouse.down();
+  await page.mouse.move(head.x + 505, head.y + 5, { steps: 6 });
+  await page.mouse.up();
+  await addTodo(other, 'Echo');
+  await saved(page);
+  await dragTo(row(list, 'Alpha'), row(other, 'Echo'), 0.6);
+  await page.locator('.nest-into').waitFor({ timeout: 2000 });
+  await page.mouse.up();
+  assert.deepEqual(await tree(1), ['Echo>Alpha>Bravo']);
+  assert.deepEqual(await tree(0), ['Charlie', 'Delta']);
+  await page.reload();
+  await page.locator('.subtasks').getByText('Bravo').waitFor();
+});
+
 await test('reloading straight after typing keeps the text', async (newPage) => {
   const page = await newPage();
   await register(page);

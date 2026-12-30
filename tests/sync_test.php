@@ -218,6 +218,18 @@ http('POST', "$base/sync.php?board=$boardId", $alice['token'], ['ops' => [op('cr
 $r = http('POST', "$base/sync.php?board=$boardId", $alice['token'], ['ops' => [op('move_item', ['fromPanelId' => 'a', 'toPanelId' => 'd', 'itemId' => 't1', 'toIndex' => 0])]]);
 check($r['body']['results'][0]['status'] === 'applied', 'move item between lists applies');
 check(count(findPanel($r['body']['panels'], 'a')['todos']) === 0 && findPanel($r['body']['panels'], 'd')['todos'][0]['id'] === 't1', 'item moved, not copied');
+http('POST', "$base/sync.php?board=$boardId", $alice['token'], ['ops' => [op('create_panel', ['panel' => panel('nest', 'checklist', ['todos' => [
+    ['id' => 'n1', 'text' => 'Parent', 'subtasks' => [['id' => 's1', 'text' => 'Own subitem']]],
+    ['id' => 'n2', 'text' => 'Other', 'subtasks' => []],
+]])])]]);
+$r = http('POST', "$base/sync.php?board=$boardId", $alice['token'], ['ops' => [op('move_item', ['fromPanelId' => 'nest', 'toPanelId' => 'd', 'itemId' => 'n1', 'intoItemId' => 'gone'])]]);
+check($r['body']['results'][0]['status'] === 'rejected', 'moving into an item that is gone is refused');
+$r = http('GET', "$base/sync.php?board=$boardId", $alice['token']);
+check(count(findPanel($r['body']['items'], 'nest')['todos']) === 2, 'a refused move leaves the item where it was');
+$r = http('POST', "$base/sync.php?board=$boardId", $alice['token'], ['ops' => [op('move_item', ['fromPanelId' => 'nest', 'toPanelId' => 'd', 'itemId' => 'n1', 'intoItemId' => 't1'])]]);
+$into = findPanel($r['body']['panels'], 'd')['todos'];
+check($r['body']['results'][0]['status'] === 'applied' && count($into) === 1 && array_slice(array_column($into[0]['subtasks'], 'id'), -2) === ['n1', 's1'], 'item becomes a subitem, followed by its own subitems');
+check(array_column(findPanel($r['body']['panels'], 'nest')['todos'], 'id') === ['n2'], 'nested item left its old list');
 
 echo "Board settings\n";
 $r = http('POST', "$base/sync.php?board=$boardId", $bob['token'], ['ops' => [op('update_board', ['title' => 'Bob title', 'settings' => ['opacity' => 0.5, 'isPublic' => false]])]]);
