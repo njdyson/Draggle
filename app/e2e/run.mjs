@@ -112,6 +112,41 @@ await test('edits save and survive a reload', async (newPage) => {
   assert.equal(await page.locator('.panel input[type=checkbox]').first().isChecked(), true);
 });
 
+await test('subitem checkboxes line up with their text', async (newPage) => {
+  const page = await newPage();
+  const email = await register(page);
+  const list = await addPanel(page, 'List');
+  await addTodo(list, 'Parent');
+  for (const text of ['First subitem', 'Second subitem']) {
+    await list.locator('.todo-row').hover();
+    await list.getByTitle('Add subitem').click();
+    const sub = list.locator('.subtasks .todo-text').last();
+    await sub.click();
+    await page.keyboard.type(text);
+    await sub.blur();
+  }
+  await saved(page);
+  const offsets = (root) =>
+    root.locator('.subtasks li').evaluateAll((rows) =>
+      rows.map((li) => {
+        const mid = (r) => r.top + r.height / 2;
+        const words = document.createRange();
+        words.selectNodeContents(li.querySelector('.todo-text'));
+        return Math.abs(mid(li.querySelector('input').getBoundingClientRect()) - mid(words.getBoundingClientRect()));
+      }),
+    );
+  const check = (found) => assert.ok(found.length === 2 && found.every((d) => d <= 2), `off by ${found}`);
+  check(await offsets(list));
+  if (process.env.E2E_SHOT) await list.screenshot({ path: `${process.env.E2E_SHOT}-desktop.png` });
+
+  const phone = await newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  await login(phone, email);
+  await phone.locator('.mobile-item').first().click();
+  await phone.locator('.mobile-panel').getByText('Second subitem').waitFor();
+  if (process.env.E2E_SHOT) await phone.screenshot({ path: `${process.env.E2E_SHOT}-phone.png` });
+  check(await offsets(phone.locator('.mobile-panel')));
+});
+
 await test('holding a list item over another makes it a subitem', async (newPage) => {
   const page = await newPage();
   await register(page);

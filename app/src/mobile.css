@@ -561,6 +561,13 @@ body:has(.app.narrow) {
 .app.narrow .mobile-panel .todo-text {
   padding: 13px 0;
 }
+/* Subitem text has the same tall padding, so centre its checkbox on it too */
+.app.narrow .mobile-panel .subtasks li {
+  align-items: center;
+}
+.app.narrow .mobile-panel .subtasks input[type='checkbox'] {
+  margin-top: 0;
+}
 .app.narrow .mobile-panel .add-input {
   position: sticky;
   bottom: calc(8px + env(safe-area-inset-bottom));
