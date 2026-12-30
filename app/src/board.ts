@@ -1,4 +1,4 @@
-import type { BoardData, Layout, Op, Panel, ShelfEntry } from './types';
+import type { BoardData, Layout, Op, Panel, ShelfEntry, Subtask, Todo } from './types';
 
 export const BOARD_MAX = 20000;
 const LAYOUT_KEYS = ['layoutDesktop', 'location', 'size', 'zIndex', 'layout'];
@@ -142,6 +142,8 @@ export function applyOp(b: BoardData, op: Op): BoardData {
       const next = putPanel(b, { ...shelf, items: entries });
       return addPanel(next, withLayout(stripMeta(op.panel), op.layout || {}));
     }
+    // With intoItemId the item becomes a subitem of that item instead of
+    // taking a place of its own.
     case 'move_item': {
       const from = b.panels[op.fromPanelId];
       const to = b.panels[op.toPanelId];
@@ -153,6 +155,10 @@ export function applyOp(b: BoardData, op: Op): BoardData {
       let next = putPanel(b, { ...from, todos: fromTodos });
       const target = next.panels[op.toPanelId];
       const toTodos = [...(target.todos || [])];
+      if (op.intoItemId) {
+        const nested = nestTodo(toTodos, moved, op.intoItemId);
+        return nested ? putPanel(next, { ...target, todos: nested }) : b;
+      }
       const at = typeof op.toIndex === 'number' ? Math.max(0, Math.min(toTodos.length, op.toIndex)) : toTodos.length;
       toTodos.splice(at, 0, moved);
       next = putPanel(next, { ...target, todos: toTodos });
@@ -165,6 +171,16 @@ export function applyOp(b: BoardData, op: Op): BoardData {
       return b; // the server sends the restored panel back
   }
   return b;
+}
+
+// Adds `moved` to the end of item `intoId`'s subitems. Lists are two levels
+// deep, so subitems of `moved` follow it as subitems of the same item.
+// sync.php does the same for move_item. Null when `intoId` is not there.
+export function nestTodo(todos: Todo[], moved: Todo, intoId: string): Todo[] | null {
+  if (!todos.some((t) => t.id === intoId)) return null;
+  const { subtasks, ...item } = moved;
+  const added: Subtask[] = [item, ...(Array.isArray(subtasks) ? subtasks : [])];
+  return todos.map((t) => (t.id === intoId ? { ...t, subtasks: [...(Array.isArray(t.subtasks) ? t.subtasks : []), ...added] } : t));
 }
 
 // Merges server panels into a board: a panel is replaced only by a copy at

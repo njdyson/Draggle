@@ -504,6 +504,30 @@ li:hover > div > .row-actions,
 .drop-before {
   box-shadow: inset 0 2px 0 var(--accent);
 }
+.nest-into > .todo-row {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.nest-into > .todo-row::after {
+  content: 'Make subitem';
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 11.5px;
+  line-height: 20px;
+  pointer-events: none;
+}
+.sub-desc {
+  flex-basis: 100%;
+  font-size: 13px;
+  color: var(--muted);
+  white-space: pre-wrap;
+}
 .todo-drop-end {
   height: 10px;
   list-style: none;

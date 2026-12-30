@@ -13,7 +13,7 @@ export type Todo = {
   time?: string; // process-style lists
   subtasks?: Subtask[] | string;
 };
-export type Subtask = { id: string; text?: string; checked?: boolean; date?: string; dueDate?: string; description?: string };
+export type Subtask = { id: string; text?: string; checked?: boolean; date?: string; dueDate?: string; description?: string; time?: string };
 export type Step = { id: string; text?: string; description?: string; time?: string };
 export type QA = { id: string; question?: string; answer?: string };
 export type LinkItem = { id: string; title?: string; url?: string; newTab?: boolean };
@@ -97,7 +97,7 @@ export type Op = OpBase &
     | { type: 'update_board'; title?: string; settings?: Partial<BoardSettings> }
     | { type: 'move_to_shelf'; panelId: string; shelfId: string }
     | { type: 'move_from_shelf'; shelfId: string; entryIndex: number; entryId?: string; panel: Panel; layout?: Partial<Layout> }
-    | { type: 'move_item'; fromPanelId: string; toPanelId: string; itemId: string; toIndex?: number }
+    | { type: 'move_item'; fromPanelId: string; toPanelId: string; itemId: string; toIndex?: number; intoItemId?: string }
     | { type: 'move_to_board'; panelId: string; targetBoardId: string }
     | { type: 'archive_panel'; panelId: string }
     | { type: 'restore_archive'; archiveId: string; layout?: Partial<Layout> }

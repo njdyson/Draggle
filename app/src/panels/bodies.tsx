@@ -12,7 +12,7 @@ import { boardFormat, FORMAT, isoDate, type ListStyle } from '../format2';
 import NoteDocBody from './NoteDoc';
 import type { NoteDraftReader } from '../ui/SendToOperator';
 import TableGridBody from './TableGrid';
-import { newId } from '../board';
+import { nestTodo, newId } from '../board';
 import { dispatch, useApp } from '../store';
 import { isEncrypted } from '../crypto';
 import { toast } from '../ui/Notices';
@@ -27,6 +27,10 @@ export type BodyProps = {
 };
 
 const TODO_MIME = 'application/x-draggle-todo';
+// Holding a dragged item over another one this long offers to make it a subitem.
+const NEST_HOLD_MS = 700;
+// The item being dragged: its id cannot be read from the drag until the drop.
+let draggedTodo: string | null = null;
 
 function isOverdue(date: string | undefined) {
   if (!date) return false;
@@ -108,6 +112,9 @@ export function ListBody({ panel, edit, update }: BodyProps) {
   const todos: Todo[] = Array.isArray(panel.todos) ? panel.todos : [];
   const [draft, setDraft] = useState('');
   const [dropAt, setDropAt] = useState<number | null>(null);
+  const [nestInto, setNestInto] = useState<string | null>(null);
+  // The item the drag is over, and whether it has been held there long enough.
+  const hold = useRef<{ id: string; timer: ReturnType<typeof setTimeout>; ready: boolean; onEdge: boolean } | null>(null);
   const [dateFor, setDateFor] = useState<string | null>(null);
 
   const setTodos = (next: Todo[]) => update({ todos: next });
@@ -115,7 +122,56 @@ export function ListBody({ panel, edit, update }: BodyProps) {
   const subs = (t: Todo): Subtask[] => (Array.isArray(t.subtasks) ? t.subtasks : []);
   const patchSub = (t: Todo, sid: string, fields: Partial<Subtask>) =>
     patch(t.id, { subtasks: subs(t).map((s) => (s.id === sid ? { ...s, ...fields } : s)) });
-  const subDate = (s: Subtask) => (v2 ? s.date : s.dueDate);
+  const subDate = (s: Subtask) => (v2 ? s.date : s.dueDate || s.date);
+
+  const endHover = () => {
+    if (hold.current) clearTimeout(hold.current.timer);
+    hold.current = null;
+    setDropAt(null);
+    setNestInto(null);
+  };
+  useEffect(() => {
+    // A cancelled drag ends on the list it came from, not on this one.
+    document.addEventListener('dragend', endHover);
+    return () => {
+      document.removeEventListener('dragend', endHover);
+      if (hold.current) clearTimeout(hold.current.timer);
+    };
+  }, []);
+
+  const overItem = (e: DragEvent<HTMLLIElement>, t: Todo, index: number) => {
+    if (!e.dataTransfer.types.includes(TODO_MIME)) return;
+    e.preventDefault();
+    // The top edge of a row always means "put it before this one", so there
+    // is no hurry when reordering. Process steps have no subitems.
+    const row = e.currentTarget.querySelector('.todo-row')!.getBoundingClientRect();
+    const onEdge = e.clientY < row.top + row.height * 0.3;
+    if (hold.current?.id !== t.id) {
+      if (hold.current) clearTimeout(hold.current.timer);
+      const h = {
+        id: t.id,
+        ready: false,
+        onEdge,
+        timer: setTimeout(() => {
+          h.ready = true;
+          if (!h.onEdge) setNestInto(t.id);
+        }, NEST_HOLD_MS),
+      };
+      hold.current = h;
+      if (process || draggedTodo === t.id) clearTimeout(h.timer);
+    }
+    hold.current.onEdge = onEdge;
+    setDropAt(index);
+    setNestInto(hold.current.ready && !onEdge ? t.id : null);
+  };
+
+  const leaveItem = (e: DragEvent<HTMLLIElement>) => {
+    // Moving between the parts of one item also fires this.
+    const to = e.relatedTarget as Node | null;
+    const r = e.currentTarget.getBoundingClientRect();
+    const inside = to ? e.currentTarget.contains(to) : e.clientX > r.left && e.clientX < r.right && e.clientY > r.top && e.clientY < r.bottom;
+    if (!inside) endHover();
+  };
 
   const add = () => {
     const text = draft.trim();
@@ -124,9 +180,9 @@ export function ListBody({ panel, edit, update }: BodyProps) {
     setDraft('');
   };
 
-  const onDrop = (e: DragEvent, index: number) => {
+  const onDrop = (e: DragEvent, index: number, into?: string | null) => {
     const raw = e.dataTransfer.getData(TODO_MIME);
-    setDropAt(null);
+    endHover();
     if (!raw) return;
     e.preventDefault();
     const { panelId, itemId } = JSON.parse(raw) as { panelId: string; itemId: string };
@@ -144,10 +200,15 @@ export function ListBody({ panel, edit, update }: BodyProps) {
       if (from < 0) return;
       const next = [...todos];
       const [moved] = next.splice(from, 1);
+      if (into) {
+        const nested = nestTodo(next, moved, into);
+        if (nested) setTodos(nested);
+        return;
+      }
       next.splice(from < index ? index - 1 : index, 0, moved);
       setTodos(next);
     } else {
-      dispatch({ type: 'move_item', fromPanelId: panelId, toPanelId: panel.id, itemId, toIndex: index });
+      dispatch({ type: 'move_item', fromPanelId: panelId, toPanelId: panel.id, itemId, ...(into ? { intoItemId: into } : { toIndex: index }) });
     }
   };
 
@@ -158,21 +219,17 @@ export function ListBody({ panel, edit, update }: BodyProps) {
         {todos.map((t, i) => (
           <li
             key={t.id}
-            className={`todo ${t.checked && checks ? 'done' : ''} ${dropAt === i ? 'drop-before' : ''}`}
+            className={`todo ${t.checked && checks ? 'done' : ''} ${nestInto === t.id ? 'nest-into' : dropAt === i ? 'drop-before' : ''}`}
             draggable={edit}
             onDragStart={(e) => {
               if ((e.target as HTMLElement).closest('.editable, input')) return;
               e.dataTransfer.setData(TODO_MIME, JSON.stringify({ panelId: panel.id, itemId: t.id }));
+              draggedTodo = t.id;
               e.stopPropagation();
             }}
-            onDragOver={(e) => {
-              if (e.dataTransfer.types.includes(TODO_MIME)) {
-                e.preventDefault();
-                setDropAt(i);
-              }
-            }}
-            onDragLeave={() => setDropAt(null)}
-            onDrop={(e) => onDrop(e, i)}
+            onDragOver={(e) => overItem(e, t, i)}
+            onDragLeave={leaveItem}
+            onDrop={(e) => onDrop(e, i, nestInto === t.id ? t.id : null)}
           >
             <div className="todo-row">
               {checks && <input type="checkbox" checked={!!t.checked} disabled={!edit} onChange={(e) => patch(t.id, { checked: e.target.checked })} />}
@@ -218,7 +275,8 @@ export function ListBody({ panel, edit, update }: BodyProps) {
                     {checks && <input type="checkbox" checked={!!s.checked} disabled={!edit} onChange={(e) => patchSub(t, s.id, { checked: e.target.checked })} />}
                     <span className="todo-main">
                       <Editable as="span" value={s.text} disabled={!edit} singleLine placeholder="Subitem" className="todo-text" onCommit={(v) => patchSub(t, s.id, { text: v })} />
-                      <DueDate value={subDate(s)} done={s.checked} edit={edit} onChange={(iso) => patchSub(t, s.id, v2 ? { date: iso } : { dueDate: storeDate(iso, false) })} />
+                      <DueDate value={subDate(s)} done={s.checked} edit={edit} onChange={(iso) => patchSub(t, s.id, v2 ? { date: iso } : { dueDate: storeDate(iso, false), date: '' })} />
+                      {s.description && <span className="sub-desc">{s.description}</span>}
                     </span>
                     {edit && (
                       <span className="row-actions">
